@@ -1,0 +1,78 @@
+{
+  "$schema": "https://mathworks.com/roadrunner/scene-schema-v1.json",
+  "sceneName": "Indian_Urban_Intersection_Unsignalized",
+  "description": "Realistic chaotic 4-way Indian urban crossing modeled in MathWorks RoadRunner. No traffic lights, informal merging, multi-directional cross traffic, jaywalking pedestrians, blind spots created by parked tempos, and roadside shops.",
+  "location": {
+    "region": "Tier-1 / Tier-2 City (Pune / Bengaluru / Lucknow)",
+    "country": "India",
+    "coordinateSystem": "WGS84_UTM"
+  },
+  "roadNetwork": {
+    "intersectionType": "four_way_unsignalized",
+    "trafficControl": "priority_by_negotiation_none",
+    "northSouthRoad": {
+      "widthMeters": 8.0,
+      "lengthMeters": 160.0,
+      "laneMarkings": false
+    },
+    "eastWestRoad": {
+      "widthMeters": 7.5,
+      "lengthMeters": 140.0,
+      "laneMarkings": false
+    },
+    "surface": {
+      "material": "city_asphalt",
+      "frictionCoefficient": 0.75,
+      "informalCrossings": true
+    }
+  },
+  "intersectionProps": [
+    { "type": "traffic_police_umbrella_booth", "x": 0.0, "y": 0.0, "active": false },
+    { "type": "parked_delivery_tempo", "x": 5.5, "y": -12.0, "dimensions": [4.2, 1.8, 2.3] },
+    { "type": "corner_chai_shop", "x": -6.0, "y": 7.0, "crowdDensity": "high" },
+    { "type": "electric_pole_transformer", "x": 6.2, "y": 8.0 }
+  ],
+  "trafficAgents": [
+    {
+      "id": "agent_autorickshaw_crossing",
+      "class": "auto_rickshaw",
+      "model": "bajaj_re_cng",
+      "initialPosition": [-25.0, 1.5, 0.0],
+      "speedMps": 5.2,
+      "behavior": "aggressive_cross"
+    },
+    {
+      "id": "agent_pedestrians_jaywalk_1",
+      "class": "pedestrian",
+      "model": "shoppers_pair",
+      "initialPosition": [5.0, -5.0, 0.0],
+      "speedMps": 1.2,
+      "behavior": "diagonal_jaywalk"
+    },
+    {
+      "id": "agent_city_bus",
+      "class": "bus",
+      "model": "tata_city_bus",
+      "initialPosition": [30.0, -2.0, 0.0],
+      "speedMps": 4.5,
+      "behavior": "straight_dominant"
+    },
+    {
+      "id": "agent_two_wheeler_weaving",
+      "class": "motorcycle",
+      "model": "honda_activa_scooter",
+      "initialPosition": [-2.0, -20.0, 0.0],
+      "speedMps": 6.8,
+      "behavior": "gap_seeking"
+    }
+  ],
+  "roadRunnerExport": {
+    "compatibleToolboxes": [
+      "Automated Driving Toolbox",
+      "Driving Scenario Designer",
+      "Unreal Engine 4 Co-simulation"
+    ],
+    "meshAsset": "Scenes/Indian_Urban_Intersection.fbx",
+    "openDriveXml": "Scenes/Indian_Urban_Intersection.xodr"
+  }
+}

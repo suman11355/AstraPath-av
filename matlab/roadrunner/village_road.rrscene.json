@@ -1,0 +1,79 @@
+{
+  "$schema": "https://mathworks.com/roadrunner/scene-schema-v1.json",
+  "sceneName": "Indian_Village_Road_Unmarked",
+  "description": "Realistic Indian village road scene modeled in MathWorks RoadRunner. Features undivided lane-less asphalt, uneven dirt shoulders, encroaching fruit and tea stalls, stray cattle paths, pothole clusters, and roadside drainage ditches.",
+  "location": {
+    "region": "Rural Maharashtra / Uttar Pradesh",
+    "country": "India",
+    "coordinateSystem": "WGS84_UTM"
+  },
+  "roadNetwork": {
+    "carriagewayType": "single_undivided",
+    "laneMarkings": false,
+    "widthMeters": 4.2,
+    "totalLengthMeters": 280.0,
+    "surface": {
+      "material": "asphalt_distressed",
+      "frictionCoefficient": 0.68,
+      "roughnessIRI": 5.4,
+      "potholes": [
+        { "x": 1.2, "y": 28.5, "radius": 0.45, "depth": 0.08 },
+        { "x": -0.8, "y": 62.0, "radius": 0.55, "depth": 0.10 },
+        { "x": 0.4, "y": 95.0, "radius": 0.35, "depth": 0.06 }
+      ]
+    },
+    "shoulders": {
+      "left": { "type": "dirt_gravel", "width": 1.5, "slope": 0.04 },
+      "right": { "type": "dirt_compacted", "width": 1.8, "slope": 0.03 }
+    }
+  },
+  "roadsideProps": [
+    { "type": "tea_stall_wooden", "x": 3.2, "y": 18.0, "dimensions": [2.5, 1.8, 2.2] },
+    { "type": "banyan_tree_mature", "x": -3.5, "y": 45.0, "canopyRadius": 6.0 },
+    { "type": "hand_pump_tube_well", "x": 3.0, "y": 72.0 },
+    { "type": "thatched_vegetable_stand", "x": -2.8, "y": 105.0, "dimensions": [3.0, 2.0, 1.9] }
+  ],
+  "trafficAgents": [
+    {
+      "id": "agent_cattle_herd_1",
+      "class": "cattle",
+      "model": "bos_indicus_cow",
+      "initialPosition": [1.8, 32.0, 0.0],
+      "speedMps": 0.4,
+      "behavior": "roaming_grazing"
+    },
+    {
+      "id": "agent_pedestrian_1",
+      "class": "pedestrian",
+      "model": "villager_dhoti",
+      "initialPosition": [-1.2, 22.0, 0.0],
+      "speedMps": 1.1,
+      "behavior": "walking_edge"
+    },
+    {
+      "id": "agent_pushcart_vendor",
+      "class": "pushcart",
+      "model": "four_wheel_wooden_thela",
+      "initialPosition": [1.5, 55.0, 0.0],
+      "speedMps": 0.7,
+      "behavior": "slow_ahead"
+    },
+    {
+      "id": "agent_motorcycle_oncoming",
+      "class": "motorcycle",
+      "model": "commuter_125cc",
+      "initialPosition": [-0.8, 85.0, 0.0],
+      "speedMps": 8.0,
+      "behavior": "oncoming_weaving"
+    }
+  ],
+  "roadRunnerExport": {
+    "compatibleToolboxes": [
+      "Automated Driving Toolbox",
+      "Driving Scenario Designer",
+      "Unreal Engine 4 Co-simulation"
+    ],
+    "meshAsset": "Scenes/Indian_Village_Road.fbx",
+    "openDriveXml": "Scenes/Indian_Village_Road.xodr"
+  }
+}

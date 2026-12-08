@@ -1,0 +1,2 @@
+# Adaptive AV Python layer — dependency-light, pure standard library.
+# numpy is optional (used only if present for vectorized math).

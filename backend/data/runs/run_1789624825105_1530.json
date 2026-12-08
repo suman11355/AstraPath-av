@@ -1,0 +1,1 @@
+{"run":{"id":"run_1789624825105_1530","scenario_id":"village_road","scenario_name":"Unmarked Village Road","started_at":1789624825105,"completed_at":1789624842400,"duration_ms":17295,"outcome":"collided","collision_count":1,"min_ttc":0.8919432535052654,"safety_score":43,"completed":false},"metrics":[],"events":[]}

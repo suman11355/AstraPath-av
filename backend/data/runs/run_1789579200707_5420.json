@@ -1,0 +1,1 @@
+{"run":{"id":"run_1789579200707_5420","scenario_id":"highway_merging","scenario_name":"Highway Merging & Cut-ins","started_at":1789579200707,"completed_at":1789579206307,"duration_ms":5600,"outcome":"collided","collision_count":1,"min_ttc":1.0800776903252316,"safety_score":46,"completed":false},"metrics":[],"events":[]}

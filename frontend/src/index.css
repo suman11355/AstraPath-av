@@ -1,0 +1,168 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --c-void: 248 250 252;
+  --c-panel: 255 255 255;
+  --c-panel-2: 241 245 249;
+  --c-stroke: 226 232 240;
+  --c-neon: 37 99 235;
+  --c-neon-2: 79 70 229;
+  --c-neon-3: 16 185 129;
+  --c-warn: 217 119 6;
+  --c-danger: 239 68 68;
+  --c-muted: 100 116 139;
+  --c-txt-dim: 51 65 85;
+  --c-txt-main: 15 23 42;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --c-void: 7 11 22;
+  --c-panel: 15 23 42;
+  --c-panel-2: 23 33 56;
+  --c-stroke: 36 49 77;
+  --c-neon: 34 211 238;
+  --c-neon-2: 129 140 248;
+  --c-neon-3: 16 185 129;
+  --c-warn: 245 158 11;
+  --c-danger: 248 113 113;
+  --c-muted: 148 163 184;
+  --c-txt-dim: 203 213 225;
+  --c-txt-main: 241 245 249;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: rgb(var(--c-void));
+  color: rgb(var(--c-txt-main));
+  font-family: 'Inter', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: rgb(var(--c-panel-2));
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--c-stroke));
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--c-muted));
+}
+
+/* Utility classes */
+.panel {
+  @apply rounded-xl border border-stroke bg-panel shadow-card transition-colors duration-200;
+}
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+.glow-ring {
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.12), 0 2px 8px rgba(37, 99, 235, 0.08);
+}
+[data-theme='dark'] .glow-ring {
+  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.25), 0 0 18px rgba(34, 211, 238, 0.1);
+}
+.grid-bg {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.25) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+[data-theme='dark'] .grid-bg {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(56, 189, 248, 0.12) 1px, transparent 0);
+}
+[data-theme='dark'] .bg-white {
+  background-color: rgb(var(--c-panel));
+}
+[data-theme='dark'] .bg-slate-50,
+[data-theme='dark'] .bg-slate-50\/50,
+[data-theme='dark'] .bg-slate-50\/60,
+[data-theme='dark'] .bg-slate-50\/70,
+[data-theme='dark'] .bg-slate-50\/80 {
+  background-color: rgb(var(--c-panel-2) / 0.7);
+}
+[data-theme='dark'] .border-slate-200 {
+  border-color: rgb(var(--c-stroke));
+}
+[data-theme='dark'] .bg-blue-50,
+[data-theme='dark'] .bg-blue-50\/50,
+[data-theme='dark'] .bg-blue-50\/60 {
+  background-color: rgba(56, 189, 248, 0.12);
+}
+[data-theme='dark'] .border-blue-200 {
+  border-color: rgba(56, 189, 248, 0.35);
+}
+[data-theme='dark'] .text-blue-600,
+[data-theme='dark'] .text-blue-700 {
+  color: rgb(var(--c-neon));
+}
+[data-theme='dark'] .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+[data-theme='dark'] .border-emerald-200,
+[data-theme='dark'] .border-emerald-300 {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+[data-theme='dark'] .text-emerald-700 {
+  color: rgb(var(--c-ok));
+}
+[data-theme='dark'] .text-slate-600 {
+  color: rgb(var(--c-txt-dim));
+}
+[data-theme='dark'] .hover\:bg-slate-100:hover {
+  background-color: rgb(var(--c-panel-2));
+}
+[data-theme='dark'] .hover\:text-slate-900:hover {
+  color: rgb(var(--c-txt-main));
+}
+.text-glow {
+  text-shadow: none;
+}
+
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 4px;
+  background: #e2e8f0;
+  outline: none;
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 2px solid #ffffff;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+/* Table resets */
+.tbl th {
+  @apply text-left text-[11px] uppercase tracking-wider text-muted font-semibold bg-panel-2/80 py-2.5 px-3 border-b border-stroke;
+}
+.tbl td {
+  @apply py-2.5 px-3 text-sm text-txt-main border-b border-stroke/60;
+}
+.tbl tbody tr {
+  @apply transition-colors hover:bg-panel-2/50;
+}

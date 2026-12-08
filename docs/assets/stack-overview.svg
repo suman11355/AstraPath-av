@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="220" viewBox="0 0 1160 220">
+  <defs>
+    <style>
+      .box { fill:#0b101c; stroke:#00e5ff; stroke-opacity:.55; stroke-width:1.4; rx:10 }
+      .lab { font-family: monospace; font-size:11px; fill:#dbe6ff }
+      .sub { font-family: monospace; font-size:8px; fill:#64748b }
+      .arrow { stroke:#00e5ff; stroke-opacity:.5; stroke-width:1.6 }
+    </style>
+  </defs>
+  <rect width="1160" height="220" fill="#05070d"/>
+  <g>
+    <!-- 8 stages -->
+    <g transform="translate(10,70)">
+      <rect class="box" x="0"   y="0" width="128" height="64"/>
+      <text class="lab" x="10"  y="24">SENSE</text>
+      <text class="sub" x="10"  y="40">camera·lidar·radar</text>
+      <text class="sub" x="10"  y="52">perception.ts</text>
+    </g>
+    <g transform="translate(148,70)">
+      <rect class="box" x="0" y="0" width="128" height="64"/>
+      <text class="lab" x="10" y="24">FUSE</text>
+      <text class="sub" x="10" y="40">ego-frame alignment</text>
+      <text class="sub" x="10" y="52">sensorFusion.ts</text>
+    </g>
+    <g transform="translate(286,70)">
+      <rect class="box" x="0" y="0" width="128" height="64"/>
+      <text class="lab" x="10" y="24">TRACK</text>
+      <text class="sub" x="10" y="40">CV filters</text>
+      <text class="sub" x="10" y="52">tracking.ts</text>
+    </g>
+    <g transform="translate(424,70)">
+      <rect class="box" x="0" y="0" width="128" height="64"/>
+      <text class="lab" x="10" y="24">PREDICT</text>
+      <text class="sub" x="10" y="40">intent + waypoints</text>
+      <text class="sub" x="10" y="52">prediction.ts</text>
+    </g>
+    <g transform="translate(562,70)">
+      <rect class="box" x="0" y="0" width="128" height="64"/>
+      <text class="lab" x="10" y="24">ASSESS</text>
+      <text class="sub" x="10" y="40">TTC / P(collision)</text>
+      <text class="sub" x="10" y="52">risk.ts</text>
+    </g>
+    <g transform="translate(700,70)">
+      <rect class="box" x="0" y="0" width="128" height="64"/>
+      <text class="lab" x="10" y="24">DECIDE</text>
+      <text class="sub" x="10" y="40">state machine</text>
+      <text class="sub" x="10" y="52">planner.ts</text>
+    </g>
+    <g transform="translate(838,70)">
+      <rect class="box" x="0" y="0" width="128" height="64"/>
+      <text class="lab" x="10" y="24">PLAN</text>
+      <text class="sub" x="10" y="40">9-candidate cost grid</text>
+      <text class="sub" x="10" y="52">HORIZON 7 m / step .5</text>
+    </g>
+    <g transform="translate(976,70)">
+      <rect class="box" x="0" y="0" width="128" height="64"/>
+      <text class="lab" x="10" y="24">STEER</text>
+      <text class="sub" x="10" y="40">pure pursuit + PID</text>
+      <text class="sub" x="10" y="52">controller.ts</text>
+    </g>
+    <!-- arrows -->
+    <line class="arrow" x1="140" y1="102" x2="146" y2="102"/>
+    <line class="arrow" x1="278" y1="102" x2="284" y2="102"/>
+    <line class="arrow" x1="416" y1="102" x2="422" y2="102"/>
+    <line class="arrow" x1="554" y1="102" x2="560" y2="102"/>
+    <line class="arrow" x1="692" y1="102" x2="698" y2="102"/>
+    <line class="arrow" x1="830" y1="102" x2="836" y2="102"/>
+    <line class="arrow" x1="968" y1="102" x2="974" y2="102"/>
+    <!-- replan feedback loop -->
+    <path class="arrow" fill="none" stroke-dasharray="4 3" d="M1104 138 L1104 168 Q1104 180 1092 180 L60 180 Q48 180 48 168 L48 138"/>
+    <text class="sub" x="70" y="196">replan on CRITICAL risk (TTC &lt; 2.5 s)</text>
+    <!-- title -->
+    <text class="lab" x="10" y="28" font-size="14" fill="#00e5ff">Adaptive AV autonomy pipeline — closed loop @ 20 Hz</text>
+    <text class="sub" x="10" y="46">AstraPath · Smart Vehicles Autonomy</text>
+  </g>
+</svg>

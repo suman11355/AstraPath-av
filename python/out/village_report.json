@@ -1,0 +1,21 @@
+{
+  "scenario": {
+    "id": "village_road",
+    "name": "Unmarked Village Road",
+    "kind": "village_road",
+    "difficulty": "medium",
+    "corridor_length": 70,
+    "speed_limit": 9.0,
+    "description": "Narrow lane-less road with vendors, pedestrians and oncoming two-wheelers."
+  },
+  "metrics": {
+    "collisions": 0,
+    "min_ttc": 3.704776035190252,
+    "replan_count": 0,
+    "min_clearance": 18.89,
+    "safety_score": 95.1,
+    "completion_time": 14.350000000000069
+  },
+  "generated_at": "2026-09-06 00:31:35",
+  "pipeline": "sense -> fuse -> track -> predict -> assess -> plan -> control (python/ada)"
+}
