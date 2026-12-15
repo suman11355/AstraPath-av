@@ -121,3 +121,88 @@ export function TeslaCarSvg({
     </svg>
   );
 }
+
+/**
+ * 3D rear-chase sculpted dark metallic fastback sedan (Tesla-style FSD visualization).
+ */
+export function EgoCar3D({
+  isBraking = false,
+  isEmergency = false,
+  turnLeft = false,
+  turnRight = false,
+  blinkerOn = false,
+}: {
+  isBraking?: boolean;
+  isEmergency?: boolean;
+  turnLeft?: boolean;
+  turnRight?: boolean;
+  blinkerOn?: boolean;
+}) {
+  const uid = React.useId().replace(/:/g, '');
+  return (
+    <g>
+      <defs>
+        <linearGradient id={`car3d-body-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#3a414d" />
+          <stop offset="40%" stopColor="#1e232c" />
+          <stop offset="100%" stopColor="#0f1218" />
+        </linearGradient>
+        <linearGradient id={`car3d-roof-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#475569" />
+          <stop offset="55%" stopColor="#1e293b" />
+          <stop offset="100%" stopColor="#090d16" />
+        </linearGradient>
+        <linearGradient id={`car3d-bumper-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#1c2129" />
+          <stop offset="100%" stopColor="#07090d" />
+        </linearGradient>
+      </defs>
+
+      {isBraking && <ellipse cx="0" cy="21" rx="38" ry="12" fill="rgba(239,68,68,0.28)" />}
+      <ellipse cx="0" cy="22" rx="35" ry="9.5" fill="rgba(2,6,23,0.58)" />
+
+      {/* Rear tires */}
+      <rect x="-30" y="7" width="8.5" height="14" rx="2.5" fill="#07090e" />
+      <rect x="21.5" y="7" width="8.5" height="14" rx="2.5" fill="#07090e" />
+
+      {/* Side mirrors */}
+      <path d="M -23 -12 L -31 -10 L -30 -6 L -23 -7 Z" fill="#272d37" stroke="#475569" strokeWidth="0.6" />
+      <path d="M 23 -12 L 31 -10 L 30 -6 L 23 -7 Z" fill="#272d37" stroke="#475569" strokeWidth="0.6" />
+
+      {/* Sculpted widebody fastback shell */}
+      <path
+        d="M -29 14 C -32 2, -28 -15, -21 -23 C -12 -28, 12 -28, 21 -23 C 28 -15, 32 2, 29 14 C 27 20, -27 20, -29 14 Z"
+        fill={`url(#car3d-body-${uid})`}
+        stroke={isEmergency ? '#ef4444' : '#475569'}
+        strokeWidth={isEmergency ? '1.5' : '0.9'}
+      />
+
+      {/* Shoulder/fender specular highlights */}
+      <path d="M -26 4 C -25 -8, -22 -16, -18 -20" fill="none" stroke="rgba(226,232,240,0.35)" strokeWidth="1.4" strokeLinecap="round" />
+      <path d="M 26 4 C 25 -8, 22 -16, 18 -20" fill="none" stroke="rgba(226,232,240,0.35)" strokeWidth="1.4" strokeLinecap="round" />
+
+      {/* Panoramic fastback rear glass + cabin roof */}
+      <path
+        d="M -18 -20 C -10 -25, 10 -25, 18 -20 L 22 -1 C 12 -4, -12 -4, -22 -1 Z"
+        fill={`url(#car3d-roof-${uid})`}
+        stroke="#64748b"
+        strokeWidth="0.8"
+      />
+      <path d="M -12 -18 Q 0 -21 12 -18 L 15 -7 Q 0 -9 -15 -7 Z" fill="rgba(148,163,184,0.14)" />
+
+      {/* Trunk ducktail crease */}
+      <path d="M -23 2 Q 0 -0.5 23 2" fill="none" stroke="rgba(203,213,225,0.45)" strokeWidth="1.1" strokeLinecap="round" />
+
+      {/* Lower rear bumper & diffuser */}
+      <path d="M -25 11 L 25 11 L 22 18 L -22 18 Z" fill={`url(#car3d-bumper-${uid})`} />
+      <rect x="-7" y="10" width="14" height="4.5" rx="1" fill="#1e293b" stroke="#334155" strokeWidth="0.5" />
+
+      {/* LED taillight bars + brake glow */}
+      <path d="M -26 6.5 L -14 7.8" stroke={isBraking ? '#ff2424' : '#dc2626'} strokeWidth={isBraking ? '3.6' : '2.4'} strokeLinecap="round" />
+      <path d="M 14 7.8 L 26 6.5" stroke={isBraking ? '#ff2424' : '#dc2626'} strokeWidth={isBraking ? '3.6' : '2.4'} strokeLinecap="round" />
+
+      {turnLeft && blinkerOn && <circle cx="-25.5" cy="9" r="3" fill="#f59e0b" />}
+      {turnRight && blinkerOn && <circle cx="25.5" cy="9" r="3" fill="#f59e0b" />}
+    </g>
+  );
+}

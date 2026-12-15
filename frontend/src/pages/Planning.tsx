@@ -3,7 +3,7 @@ import { useSim } from '../store/SimContext';
 import { Card, Badge, StatPill } from '../components/ui';
 import { RoadSim } from '../components/RoadSim';
 import { BarChart, EmptyChart, LineChart } from '../components/charts';
-import { SAFETY_COLORS, formatMs, fmt } from '../lib/ui';
+import { SAFETY_COLORS, formatMs, fmt, formatEnumLabel } from '../lib/ui';
 
 const TYPE_COLOR: Record<string, string> = {
   keep_lane: '#10b981',
@@ -23,7 +23,10 @@ export function PlanningPage() {
   const [showLabels, setShowLabels] = useState(true);
 
   const ego = frame?.ego;
-  const cands = [...(frame?.candidates ?? [])].sort((a, b) => a.cost - b.cost);
+  const cands = [...(frame?.candidates ?? [])].sort((a, b) => {
+    if (a.feasible !== b.feasible) return a.feasible ? -1 : 1;
+    return a.cost - b.cost;
+  });
   const selectedId = frame?.selectedTrajectoryId;
   const activeInspectId = hoveredCandId ?? pinnedCandId ?? selectedId;
   const inspectedCand = frame?.candidates.find((c) => c.id === activeInspectId);
@@ -146,11 +149,13 @@ export function PlanningPage() {
                           <span className="text-xs font-medium">{c.label}</span>
                         </span>
                       </td>
-                      <td className="p-2 font-mono font-semibold text-neon">{fmt(c.cost, 2)}</td>
+                      <td className="p-2 font-mono font-semibold text-neon">
+                        {c.feasible ? fmt(c.cost, 2) : <span className="text-danger">INFEASIBLE</span>}
+                      </td>
                       <td className="p-2 font-mono text-xs">{Number.isFinite(c.minClearance) ? `${fmt(c.minClearance, 1)}m` : '∞'}</td>
                       <td className="p-2"><Badge color={SAFETY_COLORS[c.riskLevel]} className="!text-[8px]">{c.riskLevel}</Badge></td>
                       <td className="p-2">
-                        {isSel ? <Badge color="#10b981" dot>selected</Badge> : !c.feasible ? <Badge color="#ef4444">out</Badge> : null}
+                        {isSel ? <Badge color="#10b981" dot>selected</Badge> : !c.feasible ? <Badge color="#ef4444">INFEASIBLE</Badge> : null}
                       </td>
                     </tr>
                   );
@@ -185,7 +190,7 @@ export function PlanningPage() {
               <div className="flex justify-between py-1"><span className="text-muted">steering</span><span className="font-semibold text-txt-main">{ego ? `${fmt((ego.steering * 180) / Math.PI, 2)}°` : '—'}</span></div>
               <div className="flex justify-between py-1"><span className="text-muted">throttle</span><span className="font-semibold text-emerald-600">{ego ? fmt(ego.throttle * 100, 0) + '%' : '—'}</span></div>
               <div className="flex justify-between py-1"><span className="text-muted">brake</span><span className="font-semibold text-red-600">{ego ? fmt(ego.brake * 100, 0) + '%' : '—'}</span></div>
-              <div className="flex justify-between py-1"><span className="text-muted">plan type</span><span className="text-txt-main">{frame?.currentTrajectory?.type ?? '—'}</span></div>
+              <div className="flex justify-between py-1"><span className="text-muted">plan type</span><span className="text-txt-main">{formatEnumLabel(frame?.currentTrajectory?.type)}</span></div>
               <div className="flex justify-between py-1"><span className="text-muted">replanned</span><span className="font-semibold text-amber-600">{frame?.currentTrajectory?.fromReplan ? 'yes' : 'no'}</span></div>
             </div>
           </Card>

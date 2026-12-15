@@ -79,14 +79,14 @@ export function RiskPage() {
             <Card title="Risk envelope trend">
               {riskSeries && riskSeries.length > 1 ? (
                 <LineChart
-                  series={riskSeries}
+                  series={riskSeries.map((p) => ({ ...p, v: p.v * 100 }))}
                   color="#f59e0b"
                   height={190}
                   label="Collision probability"
-                  valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
+                  valueFormatter={(v) => `${v.toFixed(0)}%`}
                   yMin={0}
-                  yMax={1}
-                  threshold={{ value: 0.6, label: 'CRITICAL 60%', color: '#ef4444' }}
+                  yMax={100}
+                  threshold={{ value: 60, label: 'CRITICAL 60%', color: '#ef4444' }}
                 />
               ) : (
                 <EmptyChart label="risk index" height={190} />

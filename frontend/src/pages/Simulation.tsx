@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Play, Pause } from 'lucide-react';
 import type { PlannerMode, SensorId, WeatherCondition } from '@adaptive-av/shared';
 import { useSim } from '../store/SimContext';
 import { RoadSim } from '../components/RoadSim';
@@ -6,7 +7,7 @@ import { AstraSplitView } from '../components/AstraSplitView';
 import { MargSim } from '../components/MargSim';
 import { Card, Badge, StatPill } from '../components/ui';
 import { EventLog } from '../components/EventLog';
-import { formatKmh, formatTtc, fmt, SAFETY_COLORS, SAFETY_LEVELS } from '../lib/ui';
+import { formatKmh, formatTtc, fmt, formatEnumLabel, SAFETY_COLORS, SAFETY_LEVELS } from '../lib/ui';
 
 type SimStatus = 'idle' | 'running' | 'paused' | 'stopped' | 'completed';
 
@@ -14,13 +15,14 @@ const DIFF_COLOR: Record<string, string> = { easy: '#10b981', medium: '#0284c7',
 const SENSORS: SensorId[] = ['camera', 'lidar', 'radar'];
 
 export function SimulationPage() {
-  const { frame, recordedFrames, replayIndex, setReplayIndex, scenarios, command } = useSim();
+  const { frame, recordedFrames, replayIndex, setReplayIndex, scenarios, command, liveUiSpeedKmh } = useSim();
   const [viewMode, setViewMode] = useState<'marg' | 'split' | 'classic'>('marg');
   const [showCand, setShowCand] = useState(true);
   const [showPred, setShowPred] = useState(true);
   const [showFov, setShowFov] = useState(true);
   const [speed, setSpeed] = useState(1);
   const [seedInput, setSeedInput] = useState<number>(42);
+  const [replayPlaying, setReplayPlaying] = useState(false);
 
   const status: SimStatus = frame?.status ?? 'idle';
   const running = status === 'running';
@@ -29,6 +31,21 @@ export function SimulationPage() {
   const weather: WeatherCondition = frame?.weather ?? 'clear';
   const sensorFaults: SensorId[] = frame?.sensorFaults ?? [];
   const isReplaying = replayIndex !== null;
+
+  useEffect(() => {
+    if (!replayPlaying || recordedFrames.length < 2) return;
+    const id = setInterval(() => {
+      setReplayIndex((prev) => {
+        const cur = prev ?? 0;
+        if (cur >= recordedFrames.length - 1) {
+          setReplayPlaying(false);
+          return recordedFrames.length - 1;
+        }
+        return cur + 1;
+      });
+    }, 50);
+    return () => clearInterval(id);
+  }, [replayPlaying, recordedFrames.length, setReplayIndex]);
 
   const pickScenario = (scenarioId: string) => {
     void command('set_scenario', { scenarioId, seed: seedInput, plannerMode });
@@ -220,6 +237,23 @@ export function SimulationPage() {
       {/* Replay Timeline Scrubber (shown when frames have been recorded) */}
       {recordedFrames.length > 1 && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-stroke bg-panel px-4 py-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              if (!replayPlaying) {
+                if (replayIndex === null || replayIndex >= recordedFrames.length - 1) {
+                  setReplayIndex(0);
+                }
+                setReplayPlaying(true);
+              } else {
+                setReplayPlaying(false);
+              }
+            }}
+            className="flex items-center gap-1.5 rounded-md border border-stroke bg-panel-2 px-2.5 py-1 text-[11px] font-semibold text-txt-main transition hover:border-neon/50 hover:text-neon"
+          >
+            {replayPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+            <span>{replayPlaying ? 'Pause' : 'Play Replay'}</span>
+          </button>
           <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
             {isReplaying ? 'Replay' : 'Recorded'}
           </span>
@@ -231,7 +265,10 @@ export function SimulationPage() {
             min={0}
             max={recordedFrames.length - 1}
             value={replayIndex ?? recordedFrames.length - 1}
-            onChange={(e) => setReplayIndex(Number(e.target.value))}
+            onChange={(e) => {
+              setReplayPlaying(false);
+              setReplayIndex(Number(e.target.value));
+            }}
             className="min-w-[180px] flex-1"
           />
           <span className="font-mono text-[11px] text-muted">
@@ -239,7 +276,10 @@ export function SimulationPage() {
           </span>
           {isReplaying && (
             <button
-              onClick={() => setReplayIndex(null)}
+              onClick={() => {
+                setReplayPlaying(false);
+                setReplayIndex(null);
+              }}
               className="rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
             >
               Back to live
@@ -264,7 +304,7 @@ export function SimulationPage() {
                 <span className="font-mono text-xs font-bold text-txt-main">{s.name}</span>
                 <Badge color={DIFF_COLOR[s.difficulty]}>{s.difficulty}</Badge>
               </div>
-              <p className="mt-1.5 line-clamp-2 text-[11px] leading-4 text-muted">{s.description}</p>
+              <p className="mt-1.5 text-[11px] leading-4 text-muted">{s.description}</p>
             </button>
           );
         })}
@@ -278,7 +318,7 @@ export function SimulationPage() {
           color={isReplaying ? '#7c3aed' : running ? '#10b981' : status === 'paused' ? '#d97706' : '#0284c7'}
           pulse={running && !isReplaying}
         />
-        <StatPill label="Ego speed" value={ego ? formatKmh(ego.speedKmh) : '—'} color="#2563eb" />
+        <StatPill label="Ego speed" value={liveUiSpeedKmh !== null ? formatKmh(liveUiSpeedKmh) : ego ? formatKmh(ego.speedKmh) : '—'} color="#2563eb" />
         <StatPill label="Min TTC" value={formatTtc(minTtc)} color="#d97706" />
         <StatPill label="Distance covered" value={ego ? fmt(ego.distanceCovered, 0) : '—'} unit="m" color="#7c3aed" />
       </div>
@@ -286,12 +326,12 @@ export function SimulationPage() {
       {/* Main Canvas + Side Telemetry */}
       {viewMode === 'marg' ? (
         <div className="space-y-4">
-          <MargSim />
+          <MargSim embedded />
         </div>
       ) : viewMode === 'split' ? (
         <div className="space-y-4">
           {frame ? (
-            <AstraSplitView frame={frame} showCandidates={showCand} showSensorRing={showFov} />
+            <AstraSplitView frame={frame} showCandidates={showCand} showSensorRing={showFov} isReplaying={isReplaying} />
           ) : (
             <div className="flex h-[420px] items-center justify-center rounded-xl border border-stroke bg-panel text-sm text-muted">
               No frame yet — press Start.
@@ -333,13 +373,13 @@ export function SimulationPage() {
                           >
                             <td className="p-2 text-xs">
                               {c.label} {sel && <Badge color="#10b981" className="ml-1">chosen</Badge>}
-                              {!c.feasible && <Badge color="#ef4444" className="ml-1">out</Badge>}
+                              {!c.feasible && <Badge color="#ef4444" className="ml-1">INFEASIBLE</Badge>}
                             </td>
-                            <td className="p-2 font-mono text-xs">{c.safetyCost.toFixed(1)}</td>
-                            <td className="p-2 font-mono text-xs">{c.clearanceCost.toFixed(1)}</td>
-                            <td className="p-2 font-mono text-xs">{c.smoothnessCost.toFixed(2)}</td>
-                            <td className="p-2 font-mono text-xs">{c.deviationCost.toFixed(1)}</td>
-                            <td className="p-2 font-mono text-xs">{c.cost.toFixed(2)}</td>
+                            <td className="p-2 font-mono text-xs">{c.feasible ? fmt(c.safetyCost, 1) : '—'}</td>
+                            <td className="p-2 font-mono text-xs">{c.feasible ? fmt(c.clearanceCost, 1) : '—'}</td>
+                            <td className="p-2 font-mono text-xs">{fmt(c.smoothnessCost, 2)}</td>
+                            <td className="p-2 font-mono text-xs">{fmt(c.deviationCost, 1)}</td>
+                            <td className="p-2 font-mono text-xs">{c.feasible ? fmt(c.cost, 2) : 'INFEASIBLE'}</td>
                             <td className="p-2 font-mono text-xs">
                               {Number.isFinite(c.minClearance) ? `${c.minClearance.toFixed(1)} m` : '∞'}
                             </td>
@@ -388,7 +428,7 @@ export function SimulationPage() {
                 <Row k="Heading" v={ego ? `${fmt((ego.heading * 180) / Math.PI, 1)}°` : '—'} />
                 <Row k="Steering" v={ego ? `${fmt((ego.steering * 180) / Math.PI, 1)}°` : '—'} />
                 <Row k="Throttle / Brake" v={ego ? `${fmt(ego.throttle * 100, 0)}% / ${fmt(ego.brake * 100, 0)}%` : '—'} />
-                <Row k="Driving state" v={ego ? frame?.drivingState : '—'} strong />
+                <Row k="Driving state" v={ego ? formatEnumLabel(frame?.drivingState) : '—'} strong />
                 <Row
                   k="Safety state"
                   v={<span style={{ color: SAFETY_COLORS[frame?.safetyState ?? 'SAFE'] }}>{frame ? SAFETY_LEVELS[frame.safetyState] : '—'}</span>}
@@ -396,7 +436,7 @@ export function SimulationPage() {
                 />
                 <Row k="Planner mode" v={plannerMode} />
                 <Row k="Seed" v={`#${frame?.seed ?? seedInput}`} />
-                <Row k="Tracked objects" v={frame ? frame.fused.length : '—'} />
+                <Row k="Tracked objects" v={frame ? (frame.tracks ?? frame.fused).length : '—'} />
                 <Row k="Replans" v={frame ? frame.replans.length : '—'} />
               </div>
             </Card>

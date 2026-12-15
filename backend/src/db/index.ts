@@ -205,8 +205,8 @@ function jsonBackend(): DbBackend {
         } catch {
           return null;
         }
-      }).filter(Boolean).sort((a, b) => toNum(b!.started_at) - toNum(a!.started_at));
-      return runs.slice(0, limit) as RunRow[];
+      }).filter((r): r is RunRow => Boolean(r && r.id && r.outcome && r.scenario_id)).sort((a, b) => toNum(b.started_at) - toNum(a.started_at));
+      return runs.slice(0, limit);
     },
     async listMetrics(runId) {
       const p = pathFor(runId);

@@ -305,8 +305,8 @@ function getActorPos(
       triggeredMap[actor.id] = tick;
     }
     const start = triggeredMap && triggeredMap[actor.id] !== undefined ? triggeredMap[actor.id] : tick;
-    // Actor crosses road across 24 ticks (~3.6s), continuing even when ego car stops
-    const duration = 24;
+    // Actor crosses road across 30 ticks (~4.5s), continuing smoothly even when ego car stops
+    const duration = 30;
     const elapsed = Math.max(0, tick - start);
     const progress = Math.min(1.0, elapsed / duration);
     if (progress >= 1.0 && egoT > t1) return null;
@@ -348,7 +348,7 @@ const SCENARIOS: ScenarioDef[] = [
   {
     id: 'village',
     backendId: 'village_road',
-    name: 'Village Road',
+    name: 'Unmarked Village Road',
     roadType: 'village',
     description:
       'Unmarked dirt road — a cow, a pedestrian, a cyclist, a pushcart vendor and an auto-rickshaw all share one undivided lane.',
@@ -372,7 +372,7 @@ const SCENARIOS: ScenarioDef[] = [
   {
     id: 'intersection',
     backendId: 'unsignalized_intersection',
-    name: 'Urban Intersection',
+    name: 'Unsignalized Intersection',
     roadType: 'intersection',
     description:
       '4-way city crossing with active multi-phase traffic signals — only ONE signal arm opens at a time while all other 3 arms halt on RED.',
@@ -411,7 +411,7 @@ const SCENARIOS: ScenarioDef[] = [
   {
     id: 'highway',
     backendId: 'highway_merging',
-    name: 'Highway Merge',
+    name: 'Highway Merging & Cut-ins',
     roadType: 'highway',
     description:
       'Highway on-ramp — a slow-moving truck eases in from the service lane, then an auto-rickshaw cuts across suddenly.',
@@ -433,7 +433,7 @@ const SCENARIOS: ScenarioDef[] = [
   {
     id: 'market',
     backendId: 'dense_market',
-    name: 'Market Area',
+    name: 'Dense Market Street',
     roadType: 'market',
     description:
       'Dense market stretch — pushcarts, shoppers and a cyclist fill the roadway; there is no single clear lane to follow.',
@@ -457,7 +457,7 @@ const SCENARIOS: ScenarioDef[] = [
   {
     id: 'cattle',
     backendId: 'cattle_crossing',
-    name: 'Cattle Crossing',
+    name: 'Sudden Cattle Crossing',
     roadType: 'cattle',
     description:
       'Quiet rural road — normally clear, until a small group of cattle steps out into the road mid-block.',
@@ -469,10 +469,10 @@ const SCENARIOS: ScenarioDef[] = [
       { x: 760, y: 250 },
     ],
     actors: [
-      { id: 'c1', type: 'animal', activeWindow: [0.36, 0.63], waypoints: [{ x: 388, y: 60 }, { x: 388, y: 440 }] },
-      { id: 'c2', type: 'animal', activeWindow: [0.38, 0.65], waypoints: [{ x: 408, y: 60 }, { x: 408, y: 440 }] },
-      { id: 'c3', type: 'animal', activeWindow: [0.4, 0.67], waypoints: [{ x: 398, y: 60 }, { x: 398, y: 440 }] },
-      { id: 'c4', type: 'car', period: 220, waypoints: [{ x: 40, y: 228 }, { x: 220, y: 224 }] },
+      { id: 'c1', type: 'animal', activeWindow: [0.34, 0.72], waypoints: [{ x: 386, y: 65 }, { x: 386, y: 440 }] },
+      { id: 'c2', type: 'animal', activeWindow: [0.34, 0.72], waypoints: [{ x: 408, y: 40 }, { x: 408, y: 440 }] },
+      { id: 'c3', type: 'animal', activeWindow: [0.34, 0.72], waypoints: [{ x: 397, y: 15 }, { x: 397, y: 440 }] },
+      { id: 'c4', type: 'car', period: 260, waypoints: [{ x: 640, y: 224 }, { x: 420, y: 226 }] },
     ],
   },
 ];
@@ -1159,8 +1159,8 @@ function TrafficSignalPost({
 
 /* ---------- main MARG component connected to backend ---------- */
 
-export function MargSim() {
-  const { frame, history, command, wsConnected } = useSim();
+export function MargSim({ embedded = false }: { embedded?: boolean }) {
+  const { frame, history, command, wsConnected, setLiveUiSpeedKmh } = useSim();
 
   const [scenarioId, setScenarioId] = useState<string>('village');
   const [signalMode, setSignalMode] = useState<SignalMode>('auto');
@@ -1285,6 +1285,7 @@ export function MargSim() {
 
   // Compute current decision state for speed regulation
   const activeDecisionStateRef = useRef<MargState>('Cruise');
+  const smoothStepRateRef = useRef<number>(1.0);
 
   const lastIntTickRef = useRef(-1);
   useEffect(() => {
@@ -1323,7 +1324,23 @@ export function MargSim() {
         activeScenarioIdRef.current === 'intersection' &&
         (activeWestLightRef.current === 'RED' || activeWestLightRef.current === 'YELLOW');
 
-      if (st !== 'EmergencyBrake') {
+      if (activeScenarioIdRef.current === 'village') {
+        let targetRate = 1.0;
+        if (st === 'EmergencyBrake') {
+          targetRate = brakeTicksRef.current > 14 ? 0.18 : 0.0;
+        } else if (st === 'Stop') {
+          targetRate = 0.04;
+        } else if (st === 'Yield') {
+          targetRate = 0.45;
+        } else if (st === 'Creep') {
+          targetRate = 0.32;
+        } else if (st === 'Overtake') {
+          targetRate = 1.1;
+        }
+        const slew = targetRate < smoothStepRateRef.current ? 0.18 : 0.08;
+        smoothStepRateRef.current += (targetRate - smoothStepRateRef.current) * Math.min(1, dtFactor * slew * 2.5);
+        setEgoProgress((p) => (p + smoothStepRateRef.current * dtFactor) % EGO_PERIOD);
+      } else if (st !== 'EmergencyBrake') {
         if (isIntersectionRed) {
           setEgoProgress((p) => {
             if (p >= 52.0 && p <= 55.5) return 54.0;
@@ -1333,7 +1350,7 @@ export function MargSim() {
           const stepRate = st === 'Stop' ? 0.05 : st === 'Yield' ? 0.4 : st === 'Creep' ? 0.3 : 1.0;
           setEgoProgress((p) => (p + stepRate * dtFactor) % EGO_PERIOD);
         }
-      } else if (brakeTicksRef.current > 14) {
+      } else if (brakeTicksRef.current > 14 && activeScenarioIdRef.current !== 'cattle') {
         setEgoProgress((p) => (p + 0.18 * dtFactor) % EGO_PERIOD);
       }
 
@@ -1371,10 +1388,29 @@ export function MargSim() {
     [scenario, egoPos, visibleActors, westLight, countdownSec, activeOpenArm],
   );
 
-  // Map backend driving state / safety state to MARG state machine
+  // Map authoritative backend decisionPriority / safetyState to MARG state machine
   const backendDecisionState: MargState | null = useMemo(() => {
     if (!frame) return null;
-    if (frame.safetyState === 'CRITICAL' || frame.drivingState === 'EMERGENCY_BRAKE') {
+    if (frame.decisionPriority) {
+      switch (frame.decisionPriority) {
+        case 'EmergencyBrake':
+          return 'EmergencyBrake';
+        case 'PotholeStop':
+        case 'Stop':
+          return 'Stop';
+        case 'PotholeBypass':
+        case 'Yield':
+          return 'Yield';
+        case 'Creep':
+          return 'Creep';
+        case 'Overtake':
+          return 'Overtake';
+        case 'Cruise':
+        default:
+          return 'Cruise';
+      }
+    }
+    if (frame.emergencyBrakeActive || frame.safetyState === 'CRITICAL' || frame.drivingState === 'EMERGENCY_BRAKE') {
       return 'EmergencyBrake';
     }
     if (frame.drivingState === 'STOPPED' || frame.drivingState === 'BRAKING') {
@@ -1392,41 +1428,46 @@ export function MargSim() {
     return 'Cruise';
   }, [frame, scenario.id]);
 
-  // Visual simulator state directly reflects visual canvas for immediate 1:1 response
+  // Use authoritative backend state whenever connected; fallback to local only when offline
+  const isBackendAuthoritative = wsConnected && !!frame;
   const activeDecisionState: MargState = useMemo(() => {
+    if (isBackendAuthoritative && backendDecisionState) {
+      return backendDecisionState;
+    }
     return localDecision.state;
-  }, [localDecision.state]);
+  }, [isBackendAuthoritative, backendDecisionState, localDecision.state]);
   activeDecisionStateRef.current = activeDecisionState;
 
-  // Sync backend replan events
+  const isEmergencyBrakeActive = isBackendAuthoritative
+    ? Boolean(frame?.emergencyBrakeActive || activeDecisionState === 'EmergencyBrake')
+    : activeDecisionState === 'EmergencyBrake';
+
+  // Sync backend replan latency directly (no synthetic jitter)
   useEffect(() => {
-    if (frame?.replans) {
-      const count = frame.replans.length;
-      if (count > lastBackendReplanCount.current) {
-        lastBackendReplanCount.current = count;
+    if (isBackendAuthoritative && frame) {
+      const measured = frame.replanningLatencyMs ?? frame.currentTrajectory?.planningLatencyMs;
+      if (typeof measured === 'number' && Number.isFinite(measured)) {
+        setLatency(Math.max(1, Math.round(measured)));
+      }
+      if (frame.replans && frame.replans.length > lastBackendReplanCount.current) {
+        lastBackendReplanCount.current = frame.replans.length;
         setLastReplanTick(tick);
-        const latestReplan = frame.replans[count - 1];
-        if (latestReplan?.latencyMs) {
-          setLatency(Math.round(latestReplan.latencyMs));
-        }
       }
     }
-  }, [frame?.replans, tick]);
+  }, [isBackendAuthoritative, frame, tick]);
 
-  // Sync backend event stream into event log
+  // Sync backend event stream into event log (single authoritative timestamp source)
   useEffect(() => {
     if (frame?.events && frame.events.length > 0) {
-      const recent = frame.events.slice(-6).reverse();
+      const recent = frame.events.slice(-8).reverse();
       const formatted = recent.map((e) => {
-        const mm = String(Math.floor(e.time / 60)).padStart(2, '0');
-        const ss = String(Math.floor(e.time % 60)).padStart(2, '0');
+        const tSec = Math.max(0, e.time ?? 0);
+        const mm = String(Math.floor(tSec / 60)).padStart(2, '0');
+        const ss = String(Math.floor(tSec % 60)).padStart(2, '0');
         const detail = (e.data?.detail as string) || '';
         return `${mm}:${ss} — ${e.message}${detail ? ` (${detail})` : ''}`;
       });
-      setEventLog((prev) => {
-        const combined = [...formatted, ...prev];
-        return Array.from(new Set(combined)).slice(0, 8);
-      });
+      setEventLog(formatted);
     }
   }, [frame?.events]);
 
@@ -1451,13 +1492,15 @@ export function MargSim() {
     }
   }, [activeOpenArm, scenario.id, tick]);
 
-  // Monitor state transitions: enable/disable emergency brake and log transitions
+  // Monitor state transitions (only log locally when backend is offline)
   useEffect(() => {
     if (prevEgoTRef.current > 0.85 && egoT < 0.15) {
       triggeredActorsRef.current = {};
       brakeTicksRef.current = 0;
       setCompletedRuns((c) => c + 1);
-      setEventLog((log) => [`${formatClock(tick)} — Run complete, restarting scenario`, ...log].slice(0, 8));
+      if (!isBackendAuthoritative) {
+        setEventLog((log) => [`${formatClock(tick)} — Run complete, restarting scenario`, ...log].slice(0, 8));
+      }
     }
     prevEgoTRef.current = egoT;
 
@@ -1466,24 +1509,26 @@ export function MargSim() {
       const isBraking = activeDecisionState === 'EmergencyBrake';
       prevStateRef.current = activeDecisionState;
       setLastReplanTick(tick);
-      if (!latency) {
-        setLatency(Math.round(70 + Math.abs(Math.sin(tick * 12.9898)) * 170));
-      }
-      const label = localDecision.nearest
-        ? `${localDecision.nearest.type} @ ${(localDecision.minDist / 13).toFixed(1)}m`
-        : 'clear';
+      if (!isBackendAuthoritative) {
+        if (!latency) {
+          setLatency(Math.round(12 + Math.abs(Math.sin(tick * 12.9898)) * 18));
+        }
+        const label = localDecision.nearest
+          ? `${localDecision.nearest.type} @ ${(localDecision.minDist / 13).toFixed(1)}m`
+          : 'clear';
 
-      let eventMsg: string;
-      if (isBraking) {
-        eventMsg = `🚨 EMERGENCY BRAKE ENABLED — ${localDecision.reason || label}`;
-      } else if (wasBraking) {
-        eventMsg = `✅ EMERGENCY BRAKE DISABLED — Objects passed, resuming cruise`;
-      } else {
-        eventMsg = `${STATE_LABEL[activeDecisionState]} (${label})`;
+        let eventMsg: string;
+        if (isBraking) {
+          eventMsg = `🚨 EMERGENCY BRAKE ENABLED — ${localDecision.reason || label}`;
+        } else if (wasBraking) {
+          eventMsg = `✅ EMERGENCY BRAKE DISABLED — Objects passed, resuming cruise`;
+        } else {
+          eventMsg = `${STATE_LABEL[activeDecisionState]} (${label})`;
+        }
+        setEventLog((log) => [`${formatClock(tick)} — ${eventMsg}`, ...log].slice(0, 8));
       }
-      setEventLog((log) => [`${formatClock(tick)} — ${eventMsg}`, ...log].slice(0, 8));
     }
-  }, [tick, activeDecisionState, egoT, latency, localDecision]);
+  }, [tick, activeDecisionState, egoT, latency, localDecision, isBackendAuthoritative]);
 
   // Select Scenario: update MARG state and backend simulation simultaneously
   function selectScenario(id: string) {
@@ -1547,23 +1592,46 @@ export function MargSim() {
   const smoothness =
     lastReplanTick < 0 ? 0.95 : Math.max(0.55, 0.95 - 0.32 * Math.exp(-(tick - lastReplanTick) / 6));
 
-  // Minimum obstacle distance in meters
+  // Minimum obstacle distance in meters (authoritative from backend frame when connected)
   const minDistM = useMemo(() => {
-    if (frame?.risks && frame.risks.length > 0) {
-      const minRiskTtc = Math.min(...frame.risks.map((r) => r.ttc).filter((t) => t > 0));
-      if (minRiskTtc < 10) {
-        return (minRiskTtc * 4.2).toFixed(1);
+    if (isBackendAuthoritative && frame) {
+      if (frame.activeHazard) return frame.activeHazard.distance.toFixed(1);
+      if (frame.risks && frame.risks.length > 0) {
+        const minD = Math.min(...frame.risks.map((r) => r.distance));
+        if (Number.isFinite(minD)) return minD.toFixed(1);
       }
+      return null;
     }
     return localDecision.minDist === Infinity ? null : (localDecision.minDist / 13).toFixed(1);
-  }, [frame?.risks, localDecision.minDist]);
+  }, [isBackendAuthoritative, frame, localDecision.minDist]);
 
   const completion = Math.round(egoT * 100);
 
-  // Speed and heading synced with backend if available
+  // Speed synced with live car motion on Village Road, and backend ego speed on other scenarios
+  const villageLiveSpeedKmh = useMemo(() => {
+    if (!isRunning) return 0;
+    const rate = smoothStepRateRef.current;
+    if (rate < 0.03) return 0;
+    const raw = rate * 32 + Math.sin(tick * 0.45) * 0.7;
+    return Math.max(0, Math.round(raw * 10) / 10);
+  }, [isRunning, tick]);
+
+  useEffect(() => {
+    if (scenario.id === 'village') {
+      setLiveUiSpeedKmh(villageLiveSpeedKmh);
+    } else {
+      setLiveUiSpeedKmh(null);
+    }
+    return () => setLiveUiSpeedKmh(null);
+  }, [scenario.id, villageLiveSpeedKmh, setLiveUiSpeedKmh]);
+
   const speedKph = useMemo(() => {
-    if (frame?.ego) {
-      return Math.round(frame.ego.speedKmh || frame.ego.speedMs * 3.6);
+    if (!isRunning) return 0;
+    if (scenario.id === 'village') {
+      return Math.round(villageLiveSpeedKmh);
+    }
+    if (isBackendAuthoritative && frame?.ego) {
+      return Math.max(0, Math.round(frame.ego.speedKmh));
     }
     const cruiseByScenario: Record<string, number> = {
       market: 20,
@@ -1583,8 +1651,8 @@ export function MargSim() {
         : activeDecisionState === 'Overtake'
         ? baseCruise + 8
         : baseCruise;
-    return targetSpeed === 0 ? 0 : Math.max(0, Math.round(targetSpeed + Math.sin(tick / 3) * 1.5));
-  }, [frame?.ego, activeDecisionState, scenario.id, tick]);
+    return targetSpeed === 0 ? 0 : Math.max(0, Math.round(targetSpeed + Math.sin(tick / 3) * 1.2));
+  }, [isRunning, isBackendAuthoritative, frame?.ego, activeDecisionState, scenario.id, tick]);
 
   const headingDeg = useMemo(() => {
     if (frame?.ego) {
@@ -1596,28 +1664,95 @@ export function MargSim() {
 
   const nominalSamples = useMemo(() => {
     const pts: PointWithAngle[] = [];
-    for (let i = 0; i <= 24; i++) pts.push(getPositionAtT(scenario.waypoints, i / 24));
+    for (let i = 0; i <= 48; i++) pts.push(getPositionAtT(scenario.waypoints, i / 48));
     return pts;
   }, [scenario]);
 
   const plannedSamples = useMemo(() => {
-    const bumpActive = replanning && localDecision.minDist !== Infinity && localDecision.nearest;
+    // Other scenarios keep their original nominal/replan path behavior
+    if (scenario.id !== 'village') {
+      const bumpActive = replanning && localDecision.minDist !== Infinity && localDecision.nearest;
+      return nominalSamples.map((p, i) => {
+        const sampleT = i / 48;
+        if (!bumpActive || !localDecision.nearest) return p;
+        const dtT = Math.abs(sampleT - egoT);
+        if (dtT > 0.09) return p;
+        const falloff = 1 - dtT / 0.09;
+        const decay = Math.max(0, 1 - (tick - lastReplanTick) / 14);
+        const amplitude = 26 * falloff * decay;
+        const rad = (p.angle * Math.PI) / 180;
+        const toActor = { x: localDecision.nearest.pos.x - p.x, y: localDecision.nearest.pos.y - p.y };
+        const cross = Math.cos(rad) * toActor.y - Math.sin(rad) * toActor.x;
+        const side = cross > 0 ? -1 : 1;
+        const perp = { x: -Math.sin(rad), y: Math.cos(rad) };
+        return { x: p.x + perp.x * amplitude * side, y: p.y + perp.y * amplitude * side, angle: p.angle };
+      });
+    }
+
+    const potholes = visibleActors.filter((a) => a.type === 'pothole');
+    const roadVehicles = visibleActors.filter((a) => a.type !== 'pothole');
+
     return nominalSamples.map((p, i) => {
-      const sampleT = i / 24;
-      if (!bumpActive || !localDecision.nearest) return p;
-      const dtT = Math.abs(sampleT - egoT);
-      if (dtT > 0.09) return p;
-      const falloff = 1 - dtT / 0.09;
-      const decay = Math.max(0, 1 - (tick - lastReplanTick) / 14);
-      const amplitude = 26 * falloff * decay;
+      const sampleT = i / 48;
+      let offsetX = 0;
+      let offsetY = 0;
       const rad = (p.angle * Math.PI) / 180;
-      const toActor = { x: localDecision.nearest.pos.x - p.x, y: localDecision.nearest.pos.y - p.y };
-      const cross = Math.cos(rad) * toActor.y - Math.sin(rad) * toActor.x;
-      const side = cross > 0 ? -1 : 1;
       const perp = { x: -Math.sin(rad), y: Math.cos(rad) };
-      return { x: p.x + perp.x * amplitude * side, y: p.y + perp.y * amplitude * side, angle: p.angle };
+
+      // 1. Smooth lateral bypass around every pothole near the nominal path
+      for (const ph of potholes) {
+        const dPh = Math.hypot(ph.pos.x - p.x, ph.pos.y - p.y);
+        if (dPh < 72) {
+          const w = 0.5 * (1 + Math.cos((Math.PI * dPh) / 72));
+          const toPh = { x: ph.pos.x - p.x, y: ph.pos.y - p.y };
+          const cross = Math.cos(rad) * toPh.y - Math.sin(rad) * toPh.x;
+          const side = cross >= 0 ? -1 : 1;
+          const amp = 36 * w;
+          offsetX += perp.x * amp * side;
+          offsetY += perp.y * amp * side;
+        }
+      }
+
+      // 2. Smooth lateral pass around nearby/approaching vehicles & obstacles along the lookahead window
+      const dtFromEgo = sampleT - egoT;
+      if (dtFromEgo >= -0.05 && dtFromEgo <= 0.22) {
+        let bestActor: VisibleActor | null = null;
+        let bestDist = Infinity;
+        for (const a of roadVehicles) {
+          const d = Math.hypot(a.pos.x - p.x, a.pos.y - p.y);
+          if (d < 52 && d < bestDist) {
+            bestDist = d;
+            bestActor = a;
+          }
+        }
+        if (bestActor) {
+          const w = 0.5 * (1 + Math.cos((Math.PI * bestDist) / 52));
+          const toActor = { x: bestActor.pos.x - p.x, y: bestActor.pos.y - p.y };
+          const cross = Math.cos(rad) * toActor.y - Math.sin(rad) * toActor.x;
+          const side = cross >= 0 ? -1 : 1;
+          const amp = 28 * w;
+          offsetX += perp.x * amp * side;
+          offsetY += perp.y * amp * side;
+        }
+      }
+
+      // Clamp total lateral shift so the car stays smoothly within the drivable road
+      const totalMag = Math.hypot(offsetX, offsetY);
+      if (totalMag > 38) {
+        const scale = 38 / totalMag;
+        offsetX *= scale;
+        offsetY *= scale;
+      }
+
+      return { x: p.x + offsetX, y: p.y + offsetY, angle: p.angle };
     });
-  }, [nominalSamples, replanning, localDecision, tick, lastReplanTick, egoT]);
+  }, [scenario.id, nominalSamples, visibleActors, replanning, localDecision, tick, lastReplanTick, egoT]);
+
+  // On Village Road, ego follows the active planned path; other roads keep original nominal path
+  const egoRenderPos = useMemo(
+    () => (scenario.id === 'village' ? getPositionAtT(plannedSamples, egoT) : egoPos),
+    [scenario.id, plannedSamples, egoT, egoPos],
+  );
 
   const nominalD = useMemo(() => smoothPathD(nominalSamples), [nominalSamples]);
   const plannedD = useMemo(() => smoothPathD(plannedSamples), [plannedSamples]);
@@ -1734,26 +1869,28 @@ export function MargSim() {
           <span className="brand-sub">Adaptive path planning · Indian Roads</span>
         </div>
 
-        <div className="scenario-tabs">
-          {SCENARIOS.map((s) => (
-            <button
-              key={s.id}
-              className={'tab' + (scenarioId === s.id ? ' active' : '')}
-              onClick={() => selectScenario(s.id)}
-            >
-              {s.name}
-            </button>
-          ))}
-        </div>
+        {!embedded && (
+          <div className="scenario-tabs">
+            {SCENARIOS.map((s) => (
+              <button
+                key={s.id}
+                className={'tab' + (scenarioId === s.id ? ' active' : '')}
+                onClick={() => selectScenario(s.id)}
+              >
+                {s.name}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="btn-group">
           <div
-            className={`aeb-badge ${activeDecisionState === 'EmergencyBrake' ? 'engaged' : 'standby'}`}
+            className={`aeb-badge ${isEmergencyBrakeActive ? 'engaged' : 'standby'}`}
             title="Automatic Emergency Braking: Automatically enables when road is busy or objects are passing, and disables when clear"
           >
             <span className="aeb-dot" />
             <span>
-              {activeDecisionState === 'EmergencyBrake'
+              {isEmergencyBrakeActive
                 ? 'Emergency Brake: ENABLED (ACTIVE)'
                 : 'Emergency Brake: STANDBY (ROAD CLEAR)'}
             </span>
@@ -1771,38 +1908,41 @@ export function MargSim() {
             </div>
           )}
 
-          {/* Explicit, always-enabled Start, Pause, Stop, Reset buttons */}
-          <button
-            className={`ctrl-btn start ${isRunning ? 'active' : ''}`}
-            onClick={handleStart}
-            title="Start / Resume simulation"
-          >
-            <Play size={13} /> Start
-          </button>
+          {!embedded && (
+            <>
+              <button
+                className={`ctrl-btn start ${isRunning ? 'active' : ''}`}
+                onClick={handleStart}
+                title="Start / Resume simulation"
+              >
+                <Play size={13} /> Start
+              </button>
 
-          <button
-            className={`ctrl-btn pause ${isPaused ? 'active' : ''}`}
-            onClick={handlePause}
-            title="Pause simulation"
-          >
-            <Pause size={13} /> Pause
-          </button>
+              <button
+                className={`ctrl-btn pause ${isPaused ? 'active' : ''}`}
+                onClick={handlePause}
+                title="Pause simulation"
+              >
+                <Pause size={13} /> Pause
+              </button>
 
-          <button
-            className={`ctrl-btn stop ${isStopped ? 'active' : ''}`}
-            onClick={handleStop}
-            title="Stop simulation"
-          >
-            <Square size={13} /> Stop
-          </button>
+              <button
+                className={`ctrl-btn stop ${isStopped ? 'active' : ''}`}
+                onClick={handleStop}
+                title="Stop simulation"
+              >
+                <Square size={13} /> Stop
+              </button>
 
-          <button
-            className="ctrl-btn reset"
-            onClick={handleReset}
-            title="Reset simulation to initial state"
-          >
-            <RotateCcw size={13} /> Reset
-          </button>
+              <button
+                className="ctrl-btn reset"
+                onClick={handleReset}
+                title="Reset simulation to initial state"
+              >
+                <RotateCcw size={13} /> Reset
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -1990,13 +2130,14 @@ export function MargSim() {
               scenarioId={scenario.id}
               scenarioName={scenario.name}
               roadType={scenario.roadType}
-              egoPos={egoPos}
+              egoPos={egoRenderPos}
               egoT={egoT}
               speedKph={speedKph}
               completion={completion}
               decisionState={activeDecisionState}
               decisionReason={localDecision.reason}
               isRunning={isRunning}
+              nominalSamples={nominalSamples}
               plannedSamples={plannedSamples}
               visibleActors={visibleActors}
               passingActorIds={localDecision.passingActors.map((p) => p.id)}
@@ -2165,8 +2306,8 @@ export function MargSim() {
                 <div
                   className="lidar-ring"
                   style={{
-                    left: (egoPos.x / 800) * 100 + '%',
-                    top: (egoPos.y / 500) * 100 + '%',
+                    left: (egoRenderPos.x / 800) * 100 + '%',
+                    top: (egoRenderPos.y / 500) * 100 + '%',
                   }}
                 />
               )}
@@ -2195,9 +2336,9 @@ export function MargSim() {
               <div
                 className="ego-marker"
                 style={{
-                  left: (egoPos.x / 800) * 100 + '%',
-                  top: (egoPos.y / 500) * 100 + '%',
-                  transform: `translate(-50%,-50%) rotate(${egoPos.angle + 90}deg)`,
+                  left: (egoRenderPos.x / 800) * 100 + '%',
+                  top: (egoRenderPos.y / 500) * 100 + '%',
+                  transform: `translate(-50%,-50%) rotate(${egoRenderPos.angle + 90}deg)`,
                 }}
               >
                 {(activeDecisionState === 'EmergencyBrake' || activeDecisionState === 'Yield' || activeDecisionState === 'Stop') && (

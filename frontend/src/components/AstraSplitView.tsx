@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigation, Compass, ShieldCheck, AlertOctagon } from 'lucide-react';
 import type { ActorState, RiskAssessment, SimulationFrame } from '@adaptive-av/shared';
-import { SAFETY_COLORS, SAFETY_LEVELS, formatTtc } from '../lib/ui';
+import { SAFETY_COLORS, SAFETY_LEVELS, formatTtc, useIsDarkTheme } from '../lib/ui';
+import { EgoCar3D } from './TeslaCarSvg';
 
 interface AstraSplitViewProps {
   frame: SimulationFrame;
   showCandidates?: boolean;
   showSensorRing?: boolean;
+  isReplaying?: boolean;
 }
 
 interface ProjectedPt {
@@ -18,11 +20,11 @@ interface ProjectedPt {
 }
 
 const SCENARIO_SPEED_KMH: Record<string, number> = {
-  village_road: 32,
+  village_road: 30,
   unsignalized_intersection: 25,
-  highway_merging: 58,
+  highway_merging: 60,
   dense_market: 20,
-  cattle_crossing: 43,
+  cattle_crossing: 45,
 };
 
 /** Transform world (wx, wy) into ego-local (forward ahead, lateral right-positive). */
@@ -168,15 +170,19 @@ export function AstraSplitView({
   frame,
   showCandidates = true,
   showSensorRing = true,
+  isReplaying = false,
 }: AstraSplitViewProps) {
   const [navTilt, setNavTilt] = useState<'3d' | '2d'>('3d');
+  const isDarkTheme = useIsDarkTheme();
+  const isNight = frame.weather === 'night' || (frame.weather !== 'fog' && frame.weather !== 'rain' && isDarkTheme);
   const rawEgo = frame.ego;
+  const rawActors = frame.actors ?? [];
 
-  // 60fps temporal smoothing between ~15-20Hz backend frames
-  const targetRef = useRef(rawEgo);
-  targetRef.current = rawEgo;
-  const [smoothEgo, setSmoothEgo] = useState(rawEgo);
-  const smoothRef = useRef(rawEgo);
+  // 60fps temporal smoothing for BOTH ego and actors between ~15-20Hz backend frames
+  const targetRef = useRef({ ego: rawEgo, actors: rawActors, live: frame.running && !isReplaying });
+  targetRef.current = { ego: rawEgo, actors: rawActors, live: frame.running && !isReplaying };
+  const [smoothState, setSmoothState] = useState({ ego: rawEgo, actors: rawActors });
+  const smoothRef = useRef({ ego: rawEgo, actors: rawActors });
 
   useEffect(() => {
     let raf = 0;
@@ -186,31 +192,68 @@ export function AstraSplitView({
       lastTs = now;
       const tgt = targetRef.current;
       const cur = smoothRef.current;
-      const jumpDist = Math.hypot(tgt.position.x - cur.position.x, tgt.position.y - cur.position.y);
-      if (jumpDist > 12) {
-        smoothRef.current = tgt;
-        setSmoothEgo(tgt);
-      } else {
-        const alpha = 1 - Math.exp(-dt * 16);
-        const nx = cur.position.x + (tgt.position.x - cur.position.x) * alpha;
-        const ny = cur.position.y + (tgt.position.y - cur.position.y) * alpha;
-        const nh = lerpAngle(cur.heading, tgt.heading, alpha);
-        const ns = cur.steering + (tgt.steering - cur.steering) * alpha;
-        const nd = cur.distanceCovered + (tgt.distanceCovered - cur.distanceCovered) * alpha;
+      const jumpDist = Math.hypot(tgt.ego.position.x - cur.ego.position.x, tgt.ego.position.y - cur.ego.position.y);
+      if (!tgt.live || jumpDist > 12) {
         if (
-          Math.abs(nx - tgt.position.x) > 0.002 ||
-          Math.abs(ny - tgt.position.y) > 0.002 ||
-          Math.abs(nh - tgt.heading) > 0.0005
+          cur.ego !== tgt.ego ||
+          cur.actors !== tgt.actors
         ) {
+          smoothRef.current = { ego: tgt.ego, actors: tgt.actors };
+          setSmoothState({ ego: tgt.ego, actors: tgt.actors });
+        }
+      } else {
+        // Velocity-predicted dead-reckoning + soft error correction eliminates 15Hz sawtooth ripple
+        const alpha = 1 - Math.exp(-dt * 9);
+        const headingAlpha = 1 - Math.exp(-dt * 12);
+        const egoVx = tgt.ego.speedMs * Math.cos(cur.ego.heading);
+        const egoVy = tgt.ego.speedMs * Math.sin(cur.ego.heading);
+        const predEx = cur.ego.position.x + egoVx * dt;
+        const predEy = cur.ego.position.y + egoVy * dt;
+        const nx = predEx + (tgt.ego.position.x - predEx) * alpha;
+        const ny = predEy + (tgt.ego.position.y - predEy) * alpha;
+        const nh = lerpAngle(cur.ego.heading, tgt.ego.heading, headingAlpha);
+        const ns = cur.ego.steering + (tgt.ego.steering - cur.ego.steering) * headingAlpha;
+        const predDist = cur.ego.distanceCovered + tgt.ego.speedMs * dt;
+        const nd = predDist + (tgt.ego.distanceCovered - predDist) * alpha;
+
+        const prevActorMap = new Map(cur.actors.map((a) => [a.id, a]));
+        let changed =
+          Math.abs(nx - cur.ego.position.x) > 0.0005 ||
+          Math.abs(ny - cur.ego.position.y) > 0.0005 ||
+          Math.abs(nh - cur.ego.heading) > 0.0002 ||
+          cur.actors.length !== tgt.actors.length;
+
+        const nextActors = tgt.actors.map((ta) => {
+          const ca = prevActorMap.get(ta.id);
+          if (!ca || Math.hypot(ta.position.x - ca.position.x, ta.position.y - ca.position.y) > 10) {
+            changed = true;
+            return ta;
+          }
+          const spd = ta.velocity ?? 0;
+          const predAx = ca.position.x + spd * Math.cos(ca.heading) * dt;
+          const predAy = ca.position.y + spd * Math.sin(ca.heading) * dt;
+          const ax = predAx + (ta.position.x - predAx) * alpha;
+          const ay = predAy + (ta.position.y - predAy) * alpha;
+          const ah = lerpAngle(ca.heading, ta.heading, headingAlpha);
+          if (Math.abs(ax - ca.position.x) > 0.0005 || Math.abs(ay - ca.position.y) > 0.0005) {
+            changed = true;
+          }
+          return { ...ta, position: { x: ax, y: ay }, heading: ah };
+        });
+
+        if (changed) {
           const next = {
-            ...tgt,
-            position: { x: nx, y: ny },
-            heading: nh,
-            steering: ns,
-            distanceCovered: nd,
+            ego: {
+              ...tgt.ego,
+              position: { x: nx, y: ny },
+              heading: nh,
+              steering: ns,
+              distanceCovered: nd,
+            },
+            actors: nextActors,
           };
           smoothRef.current = next;
-          setSmoothEgo(next);
+          setSmoothState(next);
         }
       }
       raf = requestAnimationFrame(tick);
@@ -219,7 +262,8 @@ export function AstraSplitView({
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  const ego = smoothEgo;
+  const ego = smoothState.ego;
+  const smoothActors = smoothState.actors;
   const speedKmh = Math.round(ego.speedKmh);
   const speedLimit = SCENARIO_SPEED_KMH[frame.scenarioId] ?? 40;
   const startY = frame.startY ?? -8;
@@ -302,9 +346,28 @@ export function AstraSplitView({
       .filter(Boolean);
   }, [frame.candidates, frame.selectedTrajectoryId, ego, showCandidates]);
 
+  const fsdLanePolys = useMemo(() => {
+    return (frame.lanes ?? []).map((lane) => {
+      const left = lane.edges?.[0] ?? [];
+      const right = [...(lane.edges?.[1] ?? [])].reverse();
+      const ring = [...left, ...right].map((p) => toEgoLocal(p.x, p.y, ego));
+      const clipped = clipPolygonForward(ring, -2, 54);
+      const pts: ProjectedPt[] = [];
+      for (const loc of clipped) {
+        const pr = project3D(loc.forward, loc.lateral, LW, L_HORIZON, L_GROUND, 16, 52, 4.4);
+        if (pr) pts.push(pr);
+      }
+      if (pts.length < 3) return { id: lane.id, d: '' };
+      return {
+        id: lane.id,
+        d: pts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.sx.toFixed(1)},${pt.sy.toFixed(1)}`).join(' ') + ' Z',
+      };
+    });
+  }, [frame.lanes, ego]);
+
   const fsdActors = useMemo(() => {
     const out: Array<{ actor: ActorState; proj: ProjectedPt; riskLevel?: RiskAssessment['level'] }> = [];
-    for (const a of frame.actors ?? []) {
+    for (const a of smoothActors) {
       if (a.isEgo) continue;
       const loc = toEgoLocal(a.position.x, a.position.y, ego);
       if (loc.forward < -2 || loc.forward > 52) continue;
@@ -312,7 +375,7 @@ export function AstraSplitView({
       if (proj) out.push({ actor: a, proj, riskLevel: riskLevelByActorId.get(a.id) });
     }
     return out.sort((a, b) => b.proj.forward - a.proj.forward);
-  }, [frame.actors, ego, riskLevelByActorId]);
+  }, [smoothActors, ego, riskLevelByActorId]);
 
   // ---- Right Pane: 3D Perspective / 2D Ortho Navigation Map (540x430) ----
   const RW = 540;
@@ -364,16 +427,19 @@ export function AstraSplitView({
   }, [frame.currentTrajectory, ego, R_HORIZON, tiltFactor, is2d]);
 
   const navActors = useMemo(() => {
-    const out: Array<{ actor: ActorState; proj: ProjectedPt; riskLevel?: RiskAssessment['level'] }> = [];
-    for (const a of frame.actors ?? []) {
+    const out: Array<{ actor: ActorState; proj: ProjectedPt; riskLevel?: RiskAssessment['level']; relHeadingDeg: number }> = [];
+    for (const a of smoothActors) {
       if (a.isEgo) continue;
       const loc = toEgoLocal(a.position.x, a.position.y, ego);
       if (loc.forward < -6 || loc.forward > 68) continue;
       const proj = project3D(loc.forward, loc.lateral, RW, R_HORIZON, R_GROUND, 15, 70, tiltFactor, is2d);
-      if (proj) out.push({ actor: a, proj, riskLevel: riskLevelByActorId.get(a.id) });
+      if (proj) {
+        const relHeadingDeg = ((a.heading - ego.heading) * 180) / Math.PI;
+        out.push({ actor: a, proj, riskLevel: riskLevelByActorId.get(a.id), relHeadingDeg });
+      }
     }
     return out;
-  }, [frame.actors, ego, R_HORIZON, tiltFactor, is2d, riskLevelByActorId]);
+  }, [smoothActors, ego, R_HORIZON, tiltFactor, is2d, riskLevelByActorId]);
 
   const navBuildings = useMemo(() => {
     const blocks: Array<{ sx: number; sy: number; w: number; h: number; d: number; side: number }> = [];
@@ -396,13 +462,26 @@ export function AstraSplitView({
   return (
     <div className="grid overflow-hidden rounded-xl border border-stroke bg-panel shadow-md lg:grid-cols-12">
       {/* ================= LEFT PANE: 3D EGO CHASE VIEW ================= */}
-      <div className="relative flex flex-col justify-between border-b border-stroke bg-gradient-to-b from-[#f8fafc] to-[#e9eff6] lg:col-span-5 lg:border-b-0 lg:border-r">
+      <div
+        className={`relative flex flex-col justify-between border-b border-stroke lg:col-span-5 lg:border-b-0 lg:border-r ${
+          isNight ? 'bg-[#0d111a] text-slate-100' : 'bg-gradient-to-b from-[#f8fafc] to-[#e9eff6]'
+        }`}
+      >
         {/* Top HUD */}
         <div className="z-10 flex items-start justify-between px-4 pt-3">
           <div>
             <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-widest text-slate-400">
               {(['P', 'R', 'N', 'D'] as const).map((g) => (
-                <span key={g} className={ego.gear === g ? 'rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-white' : ''}>
+                <span
+                  key={g}
+                  className={
+                    ego.gear === g
+                      ? isNight
+                        ? 'rounded bg-blue-600 px-1.5 py-0.5 text-[10px] text-white'
+                        : 'rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-white'
+                      : ''
+                  }
+                >
                   {g}
                 </span>
               ))}
@@ -418,14 +497,18 @@ export function AstraSplitView({
               </span>
             </div>
             <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="font-mono text-[40px] font-light leading-none tracking-tight text-slate-900">{speedKmh}</span>
+              <span className={`font-mono text-[40px] font-light leading-none tracking-tight ${isNight ? 'text-slate-100' : 'text-slate-900'}`}>
+                {speedKmh}
+              </span>
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">km/h</span>
             </div>
           </div>
 
           <div className="flex flex-col items-end gap-1.5">
-            <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold text-slate-500">
-              <span className="rounded bg-slate-200/80 px-1.5 py-0.5 uppercase text-slate-700">{frame.plannerMode ?? 'adaptive'}</span>
+            <div className={`flex items-center gap-1.5 font-mono text-[10px] font-semibold ${isNight ? 'text-slate-400' : 'text-slate-500'}`}>
+              <span className={`rounded px-1.5 py-0.5 uppercase ${isNight ? 'bg-slate-800 text-slate-200' : 'bg-slate-200/80 text-slate-700'}`}>
+                {frame.plannerMode ?? 'adaptive'}
+              </span>
               <span>seed #{frame.seed ?? 42}</span>
             </div>
             <div className="flex h-9 w-9 items-center justify-center rounded-full border-[2.5px] border-red-500 bg-white text-xs font-extrabold text-slate-900 shadow-sm">
@@ -442,12 +525,12 @@ export function AstraSplitView({
         )}
 
         {/* 3D Perspective Ego View */}
-        <svg viewBox={`0 0 ${LW} ${LH}`} className="h-[310px] w-full select-none sm:h-[340px]" preserveAspectRatio="xMidYMid slice">
+        <svg viewBox={`0 0 ${LW} ${LH}`} className="h-[340px] w-full select-none sm:h-[380px]" preserveAspectRatio="xMidYMax meet">
           <defs>
             <linearGradient id="astraSkyFog" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#f8fafc" stopOpacity="1" />
-              <stop offset="65%" stopColor="#f1f5f9" stopOpacity="0.92" />
-              <stop offset="100%" stopColor="#e9eff6" stopOpacity="0" />
+              <stop offset="0%" stopColor={isNight ? '#0d111a' : '#f8fafc'} stopOpacity="1" />
+              <stop offset="65%" stopColor={isNight ? '#0d111a' : '#f1f5f9'} stopOpacity="0.92" />
+              <stop offset="100%" stopColor={isNight ? '#0d111a' : '#e9eff6'} stopOpacity="0" />
             </linearGradient>
             <linearGradient id="astraPathRibbon" x1="0" y1="1" x2="0" y2="0">
               <stop offset="0%" stopColor={isEmergency ? 'rgba(239,68,68,0.82)' : 'rgba(37,99,235,0.82)'} />
@@ -463,19 +546,26 @@ export function AstraSplitView({
             </linearGradient>
           </defs>
 
-          <rect x="0" y="0" width={LW} height={LH} fill="#e9eff6" />
+          <rect x="0" y="0" width={LW} height={LH} fill={isNight ? '#0f1623' : '#e6ecf4'} />
 
-          {/* Solid road boundaries + scrolling 3D lane dashes */}
-          {[-7, 7].map((lat, idx) => {
-            const pNear = project3D(0, lat, LW, L_HORIZON, L_GROUND, 16, 52, 4.4);
-            const pFar = project3D(50, lat, LW, L_HORIZON, L_GROUND, 16, 52, 4.4);
-            if (!pNear || !pFar) return null;
-            return <line key={'edge-' + idx} x1={pNear.sx} y1={pNear.sy} x2={pFar.sx} y2={pFar.sy} stroke="#cbd5e1" strokeWidth="2" />;
-          })}
-          {[-2.6, 2.6].map((lat, li) =>
+          {/* Real projected backend road lanes in 3D Chase View */}
+          {fsdLanePolys.map((l) =>
+            l.d ? (
+              <path
+                key={l.id}
+                d={l.d}
+                fill={isNight ? '#1b2537' : '#d7e0ec'}
+                stroke={isNight ? '#334155' : '#b6c4d6'}
+                strokeWidth="1.2"
+              />
+            ) : null,
+          )}
+
+          {/* Scrolling 3D center lane dashes */}
+          {[-2.2, 2.2].map((lat, li) =>
             Array.from({ length: 8 }).map((_, k) => {
               const f0 = k * 8 - scrollM;
-              const f1 = f0 + 3.6;
+              const f1 = f0 + 3.4;
               if (f1 < 0 || f0 > 50) return null;
               const p0 = project3D(Math.max(0, f0), lat, LW, L_HORIZON, L_GROUND, 16, 52, 4.4);
               const p1 = project3D(Math.min(50, f1), lat, LW, L_HORIZON, L_GROUND, 16, 52, 4.4);
@@ -488,8 +578,9 @@ export function AstraSplitView({
                   x2={p1.sx}
                   y2={p1.sy}
                   stroke="#94a3b8"
-                  strokeWidth={Math.max(1.2, 3 * p0.scale)}
+                  strokeWidth={Math.max(1.1, 2.6 * p0.scale)}
                   strokeLinecap="round"
+                  opacity="0.7"
                 />
               );
             }),
@@ -537,6 +628,7 @@ export function AstraSplitView({
               sx={proj.sx}
               sy={proj.sy}
               scale={proj.scale}
+              distM={proj.forward > 1 && proj.forward < 45 ? Math.round(proj.forward) : undefined}
               isHazard={riskLevel === 'CRITICAL' || riskLevel === 'WARNING'}
             />
           ))}
@@ -546,37 +638,30 @@ export function AstraSplitView({
 
           {/* Rear-chase Ego Sedan (tilts with steering) */}
           <g transform={`translate(${(LW * 0.5 + steerDeg * 0.8).toFixed(1)}, ${L_GROUND - 26}) rotate(${steerDeg.toFixed(1)})`}>
-            <ellipse cx="0" cy="21" rx="34" ry="8.5" fill="rgba(15,23,42,0.22)" />
-            <rect x="-28" y="6" width="8" height="13" rx="2" fill="#090d16" />
-            <rect x="20" y="6" width="8" height="13" rx="2" fill="#090d16" />
-            <path
-              d="M -28 14 C -30 2, -26 -14, -19 -22 C -11 -26, 11 -26, 19 -22 C 26 -14, 30 2, 28 14 C 26 19, -26 19, -28 14 Z"
-              fill="url(#astraEgoBody)"
-              stroke={isEmergency ? '#ef4444' : '#1e293b'}
-              strokeWidth="1.2"
-            />
-            <path d="M -17 -18 C -9 -23, 9 -23, 17 -18 L 20 -2 C 11 -5, -11 -5, -20 -2 Z" fill="#0f172a" stroke="#64748b" strokeWidth="0.7" />
-            <ellipse cx="-25" cy="-10" rx="4" ry="2" fill="#1e293b" />
-            <ellipse cx="25" cy="-10" rx="4" ry="2" fill="#1e293b" />
-            <path d="M -25 7 L -13 8" stroke={isBraking ? '#ff1e1e' : '#ef4444'} strokeWidth={isBraking ? '3.5' : '2.2'} strokeLinecap="round" />
-            <path d="M 13 8 L 25 7" stroke={isBraking ? '#ff1e1e' : '#ef4444'} strokeWidth={isBraking ? '3.5' : '2.2'} strokeLinecap="round" />
+            <EgoCar3D isBraking={isBraking} isEmergency={isEmergency} />
           </g>
         </svg>
 
         {/* Bottom Measured Telemetry Strip */}
-        <div className="flex items-center justify-between border-t border-slate-200/80 bg-white/90 px-4 py-2 text-xs text-slate-600">
+        <div
+          className={`flex items-center justify-between border-t px-4 py-2 text-xs ${
+            isNight ? 'border-slate-800 bg-[#111622] text-slate-300' : 'border-slate-200/80 bg-white/90 text-slate-600'
+          }`}
+        >
           <div className="flex items-center gap-2.5">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-sky-400">
               <ShieldCheck className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-[11px] font-bold leading-tight text-slate-900">{frame.scenarioName}</div>
-              <div className="text-[10px] text-slate-500">
+              <div className={`text-[11px] font-bold leading-tight ${isNight ? 'text-slate-100' : 'text-slate-900'}`}>
+                {frame.scenarioName}
+              </div>
+              <div className={`text-[10px] ${isNight ? 'text-slate-400' : 'text-slate-500'}`}>
                 {frame.drivingState} · {frame.fused.length} tracks · {frame.replans.length} replans
               </div>
             </div>
           </div>
-          <div className="text-right font-mono text-[10px] text-slate-600">
+          <div className={`text-right font-mono text-[10px] ${isNight ? 'text-slate-300' : 'text-slate-600'}`}>
             <div>Plan: {(frame.currentTrajectory?.planningLatencyMs ?? 0).toFixed(2)} ms</div>
             <div>TTC: {formatTtc(minTtc)}</div>
           </div>
@@ -584,43 +669,65 @@ export function AstraSplitView({
       </div>
 
       {/* ================= RIGHT PANE: 3D NAVIGATION MAP ================= */}
-      <div className="relative overflow-hidden bg-[#242c3d] lg:col-span-7">
-        <svg viewBox={`0 0 ${RW} ${RH}`} className="h-full min-h-[380px] w-full select-none" preserveAspectRatio="xMidYMid slice">
+      <div className={`relative overflow-hidden lg:col-span-7 ${isNight ? 'bg-[#0b1120]' : 'bg-[#e6ecf4]'}`}>
+        <svg viewBox={`0 0 ${RW} ${RH}`} className="h-full min-h-[380px] w-full select-none" preserveAspectRatio="xMidYMax meet">
           <defs>
             <linearGradient id="astraNavGround" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#cbd5e1" />
-              <stop offset="22%" stopColor="#334155" />
-              <stop offset="100%" stopColor="#1e293b" />
+              <stop offset="0%" stopColor={isNight ? '#0b1120' : '#dce5f0'} />
+              <stop offset="28%" stopColor={isNight ? '#162033' : '#e6edf6'} />
+              <stop offset="100%" stopColor={isNight ? '#0f172a' : '#dce4ee'} />
             </linearGradient>
             <linearGradient id="astraNavMist" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#dbe4f0" stopOpacity="1" />
-              <stop offset="65%" stopColor="#dbe4f0" stopOpacity="0.82" />
-              <stop offset="100%" stopColor="#dbe4f0" stopOpacity="0" />
+              <stop offset="0%" stopColor={isNight ? '#0b1120' : '#e6ecf4'} stopOpacity="1" />
+              <stop offset="60%" stopColor={isNight ? '#0b1120' : '#e6ecf4'} stopOpacity="0.72" />
+              <stop offset="100%" stopColor={isNight ? '#0b1120' : '#e6ecf4'} stopOpacity="0" />
             </linearGradient>
             <linearGradient id="astraRouteBlue" x1="0" y1="1" x2="0" y2="0">
-              <stop offset="0%" stopColor="#1d4ed8" />
-              <stop offset="60%" stopColor="#2563eb" />
+              <stop offset="0%" stopColor="#2563eb" />
+              <stop offset="65%" stopColor="#3b82f6" />
               <stop offset="100%" stopColor="#60a5fa" />
             </linearGradient>
           </defs>
 
           <rect x="0" y="0" width={RW} height={RH} fill="url(#astraNavGround)" />
 
-          {/* Extruded roadside blocks */}
+          {/* Subtle extruded roadside architectural blocks */}
           {navBuildings.map((b, i) => (
-            <g key={i} opacity={0.85}>
-              <rect x={b.sx - b.w / 2} y={b.sy - b.h} width={b.w} height={b.h} fill="#64748b" stroke="#475569" strokeWidth="0.7" />
+            <g key={i} opacity={isNight ? 0.45 : 0.65}>
+              <rect
+                x={b.sx - b.w / 2}
+                y={b.sy - b.h}
+                width={b.w}
+                height={b.h}
+                fill={isNight ? '#252e3f' : '#cbd5e1'}
+                stroke={isNight ? '#313c52' : '#94a3b8'}
+                strokeWidth="0.6"
+              />
               <polygon
                 points={`${b.sx + (b.side < 0 ? b.w / 2 : -b.w / 2)},${b.sy - b.h} ${b.sx + (b.side < 0 ? b.w / 2 + b.d : -b.w / 2 - b.d)},${b.sy - b.h + b.d * 0.6} ${b.sx + (b.side < 0 ? b.w / 2 + b.d : -b.w / 2 - b.d)},${b.sy + b.d * 0.6} ${b.sx + (b.side < 0 ? b.w / 2 : -b.w / 2)},${b.sy}`}
-                fill="#475569"
+                fill={isNight ? '#1d2534' : '#b4c2d4'}
               />
-              <rect x={b.sx - b.w / 2} y={b.sy - b.h} width={b.w} height={b.h * 0.24} fill="#94a3b8" />
+              <rect
+                x={b.sx - b.w / 2}
+                y={b.sy - b.h}
+                width={b.w}
+                height={b.h * 0.22}
+                fill={isNight ? '#323e54' : '#e2e8f0'}
+              />
             </g>
           ))}
 
           {/* Projected real road lanes from backend world */}
           {navLanePolys.map((l) =>
-            l.d ? <path key={l.id} d={l.d} fill="#364156" stroke="#64748b" strokeWidth="1.4" /> : null,
+            l.d ? (
+              <path
+                key={l.id}
+                d={l.d}
+                fill={isNight ? '#293346' : '#cbd5e1'}
+                stroke={isNight ? '#475569' : '#94a3b8'}
+                strokeWidth="1.2"
+              />
+            ) : null,
           )}
 
           {/* Selected planned route ribbon */}
@@ -643,9 +750,9 @@ export function AstraSplitView({
             </g>
           )}
 
-          {/* Actors on navigation map */}
-          {navActors.map(({ actor, proj, riskLevel }) => {
-            const r = Math.max(3, 6.5 * proj.scale);
+          {/* Actors on navigation map (oriented footprints for vehicles) */}
+          {navActors.map(({ actor, proj, riskLevel, relHeadingDeg }) => {
+            const s = Math.max(0.45, proj.scale);
             const col =
               riskLevel === 'CRITICAL'
                 ? '#ef4444'
@@ -654,11 +761,28 @@ export function AstraSplitView({
                 : actor.class === 'pothole'
                 ? '#ef4444'
                 : '#cbd5e1';
-            return <circle key={actor.id} cx={proj.sx} cy={proj.sy} r={r} fill={col} stroke="#0f172a" strokeWidth="1.2" />;
+            const isVehicle =
+              actor.class === 'car' ||
+              actor.class === 'truck' ||
+              actor.class === 'bus' ||
+              actor.class === 'auto_rickshaw';
+            if (isVehicle) {
+              const w = (actor.class === 'truck' || actor.class === 'bus' ? 14 : 10) * s;
+              const h = (actor.class === 'truck' || actor.class === 'bus' ? 26 : 18) * s;
+              return (
+                <g
+                  key={actor.id}
+                  transform={`translate(${proj.sx.toFixed(1)}, ${proj.sy.toFixed(1)}) rotate(${(-relHeadingDeg).toFixed(1)})`}
+                >
+                  <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={2.5 * s} fill={col} stroke="#0f172a" strokeWidth="1" />
+                </g>
+              );
+            }
+            return <circle key={actor.id} cx={proj.sx} cy={proj.sy} r={Math.max(3, 5.5 * s)} fill={col} stroke="#0f172a" strokeWidth="1" />;
           })}
 
           {/* Horizon Fog */}
-          <rect x="0" y="0" width={RW} height={R_HORIZON + 32} fill="url(#astraNavMist)" pointerEvents="none" />
+          {!is2d && <rect x="0" y="0" width={RW} height={R_HORIZON + 28} fill="url(#astraNavMist)" pointerEvents="none" />}
 
           {/* Remaining Distance Pill */}
           <g transform={`translate(${RW * 0.5}, ${R_HORIZON + 16})`}>
@@ -731,16 +855,26 @@ function Actor3D({
   sx,
   sy,
   scale,
+  distM,
   isHazard,
 }: {
   type: string;
   sx: number;
   sy: number;
   scale: number;
+  distM?: number;
   isHazard: boolean;
 }) {
   const s = Math.max(0.26, scale * 1.15);
   const strokeCol = isHazard ? '#ef4444' : '#475569';
+  const hazardTag = isHazard && distM !== undefined ? (
+    <g transform={`translate(${sx.toFixed(1)}, ${(sy - 30 * s).toFixed(1)})`}>
+      <rect x="-15" y="-12" width="30" height="12" rx="3" fill="rgba(220,38,38,0.9)" />
+      <text x="0" y="-3.5" textAnchor="middle" fontSize="8" fontWeight="700" fontFamily="monospace" fill="#ffffff">
+        {distM}m
+      </text>
+    </g>
+  ) : null;
 
   if (type === 'pothole') {
     return (
@@ -752,12 +886,15 @@ function Actor3D({
   }
   if (type === 'pedestrian') {
     return (
-      <g transform={`translate(${sx.toFixed(1)},${sy.toFixed(1)}) scale(${s.toFixed(2)})`}>
-        <ellipse cx="0" cy="5" rx="8" ry="2.8" fill="rgba(15,23,42,0.18)" />
-        <path d="M -3 -5 L -4 5 M 3 -5 L 4 5" stroke={isHazard ? '#dc2626' : '#475569'} strokeWidth="2.5" strokeLinecap="round" />
-        <rect x="-5" y="-18" width="10" height="14" rx="4" fill={isHazard ? '#ef4444' : '#64748b'} />
-        <circle cx="0" cy="-23" r="4.2" fill={isHazard ? '#fca5a5' : '#94a3b8'} />
-      </g>
+      <>
+        <g transform={`translate(${sx.toFixed(1)},${sy.toFixed(1)}) scale(${s.toFixed(2)})`}>
+          <ellipse cx="0" cy="5" rx="8" ry="2.8" fill="rgba(15,23,42,0.18)" />
+          <path d="M -3 -5 L -4 5 M 3 -5 L 4 5" stroke={isHazard ? '#dc2626' : '#475569'} strokeWidth="2.5" strokeLinecap="round" />
+          <rect x="-5" y="-18" width="10" height="14" rx="4" fill={isHazard ? '#ef4444' : '#64748b'} />
+          <circle cx="0" cy="-23" r="4.2" fill={isHazard ? '#fca5a5' : '#94a3b8'} />
+        </g>
+        {hazardTag}
+      </>
     );
   }
   if (type === 'motorcycle' || type === 'bicycle') {

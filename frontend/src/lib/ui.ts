@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type {
   ObjectClass,
   SafetyState,
@@ -90,6 +91,7 @@ export function formatKmh(v: number): string {
 
 export function formatMs(v: number | undefined | null): string {
   if (v == null || Number.isNaN(v)) return '—';
+  if (v > 0 && v < 0.1) return '<0.1 ms';
   return `${v.toFixed(1)} ms`;
 }
 
@@ -109,7 +111,16 @@ export function fmtPct(v: number): string {
 
 export function fmt(n: number, digits = 2): string {
   if (n == null || Number.isNaN(n)) return '—';
-  return n.toFixed(digits);
+  const clean = Math.abs(n) < 0.5 * Math.pow(10, -digits) ? 0 : n;
+  return clean.toFixed(digits);
+}
+
+export function formatEnumLabel(val: string | undefined | null): string {
+  if (!val) return '—';
+  return val
+    .replace(/_/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 /** Confidence-weighted contraction for a detection list. */
@@ -131,4 +142,20 @@ export function actorBearing(actor: ActorState, ego: ActorState): number {
 
 export function clipText(s: string, n: number): string {
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
+}
+
+/** Reactive hook tracking the header Night/Day theme (`data-theme="dark" | "light"`). */
+export function useIsDarkTheme(): boolean {
+  const [dark, setDark] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.documentElement.dataset.theme === 'dark' : true,
+  );
+  useEffect(() => {
+    const el = document.documentElement;
+    const sync = () => setDark(el.dataset.theme === 'dark');
+    sync();
+    const obs = new MutationObserver(sync);
+    obs.observe(el, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => obs.disconnect();
+  }, []);
+  return dark;
 }

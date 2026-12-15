@@ -17,7 +17,7 @@ const INTENT_WEIGHTS: Record<string, string> = {
 
 export function TrackingPage() {
   const { frame } = useSim();
-  const tracks = frame?.fused ?? [];
+  const tracks = frame?.tracks ?? frame?.fused ?? [];
   const predictions = frame?.predictions ?? [];
   const predConf = predictions.length ? predictions.reduce((a, b) => a + b.confidence, 0) / predictions.length : 0;
 
@@ -30,7 +30,21 @@ export function TrackingPage() {
   classBreakdown.sort((a, b) => b.value - a.value);
   const maxClass = Math.max(1, ...classBreakdown.map((c) => c.value));
 
-  const history = frame?.fused.flatMap((t) => t.history ?? []) ?? [];
+  const history = tracks.flatMap((t) => t.history ?? []);
+  const egoPos = frame?.ego?.position ?? { x: 0, y: 0 };
+  const predictedDensity = predictions.length
+    ? Array.from({ length: 9 }, (_, stepIdx) => {
+        const horizonT = (stepIdx / 8) * (predictions[0]?.horizonSec ?? 3.5);
+        let inCorridor = 0;
+        for (const p of predictions) {
+          const wp = p.waypoints[stepIdx];
+          if (wp && Math.abs(wp.x - egoPos.x) < 12 && wp.y >= egoPos.y - 5) {
+            inCorridor++;
+          }
+        }
+        return { t: Number(horizonT.toFixed(2)), v: inCorridor };
+      })
+    : history.map((p, i) => ({ t: i, v: p.y }));
 
   return (
     <div className="animate-fade-in space-y-4">
@@ -163,7 +177,14 @@ export function TrackingPage() {
 
           <Card title="Predicted path density" bodyPad={false}>
             <div className="p-4">
-              <LineChart series={history.map((p, i) => ({ t: i, v: p.y }))} color="#7c5cff" label="track depth" height={90} />
+              <LineChart
+                series={predictedDensity}
+                color="#7c5cff"
+                label="forecast density"
+                valueFormatter={(v) => `${v.toFixed(0)} tracks`}
+                yMin={0}
+                height={90}
+              />
             </div>
           </Card>
         </div>

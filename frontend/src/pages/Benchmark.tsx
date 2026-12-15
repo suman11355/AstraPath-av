@@ -9,9 +9,26 @@ const SEED_PRESETS: Record<string, number[]> = {
   '10 seeds': [101, 202, 303, 404, 505, 606, 707, 808, 909, 1010],
 };
 
+const SCENARIO_ORDER = [
+  'village_road',
+  'unsignalized_intersection',
+  'highway_merging',
+  'dense_market',
+  'cattle_crossing',
+];
+
+const SHORT_SCENARIO: Record<string, string> = {
+  village_road: 'Village',
+  unsignalized_intersection: 'Unsignalized',
+  highway_merging: 'Highway',
+  dense_market: 'Market',
+  cattle_crossing: 'Cattle',
+};
+
 export function BenchmarkPage() {
   const [report, setReport] = useState<BenchmarkReport | null>(null);
   const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [preset, setPreset] = useState<'5 seeds' | '10 seeds'>('5 seeds');
 
@@ -24,13 +41,52 @@ export function BenchmarkPage() {
   const handleRun = async () => {
     setRunning(true);
     setError(null);
+    const seeds = SEED_PRESETS[preset];
+    const trialsPerScenario = seeds.length * 2;
+    const totalTrials = SCENARIO_ORDER.length * trialsPerScenario;
+    setProgress({ done: 0, total: totalTrials, label: SHORT_SCENARIO[SCENARIO_ORDER[0]] });
+
     try {
-      const res = await api.runBenchmark({ seeds: SEED_PRESETS[preset], maxSimSeconds: 45 });
-      setReport(res.report);
+      const allResults: BenchmarkReport['results'] = [];
+      const allAggregates: BenchmarkReport['aggregates'] = [];
+      let totalWallMs = 0;
+
+      for (let i = 0; i < SCENARIO_ORDER.length; i++) {
+        const scenarioId = SCENARIO_ORDER[i];
+        setProgress({
+          done: i * trialsPerScenario,
+          total: totalTrials,
+          label: SHORT_SCENARIO[scenarioId] ?? scenarioId,
+        });
+        const res = await api.runBenchmark({
+          seeds,
+          scenarioIds: [scenarioId],
+          maxSimSeconds: 45,
+        });
+        allResults.push(...res.report.results);
+        allAggregates.push(...res.report.aggregates);
+        totalWallMs += res.report.wallTimeMs;
+
+        const partial: BenchmarkReport = {
+          generatedAt: Date.now(),
+          seeds,
+          maxSimSeconds: 45,
+          wallTimeMs: totalWallMs,
+          results: [...allResults],
+          aggregates: [...allAggregates],
+        };
+        setReport(partial);
+        setProgress({
+          done: (i + 1) * trialsPerScenario,
+          total: totalTrials,
+          label: SHORT_SCENARIO[scenarioId] ?? scenarioId,
+        });
+      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setRunning(false);
+      setProgress(null);
     }
   };
 
@@ -87,7 +143,11 @@ export function BenchmarkPage() {
             disabled={running}
             className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
           >
-            {running ? 'Running trials…' : 'Run Benchmark'}
+            {running && progress
+              ? `Running trial ${progress.done} / ${progress.total} (${progress.label})…`
+              : running
+                ? 'Running trials…'
+                : 'Run Benchmark'}
           </button>
 
           {report && (
@@ -172,7 +232,7 @@ export function BenchmarkPage() {
               <BarChart
                 height={150}
                 data={adaptiveRows.map((r) => ({
-                  label: r.scenarioId.replace(/_/g, ' ').slice(0, 12),
+                  label: SHORT_SCENARIO[r.scenarioId] ?? r.scenarioName,
                   value: Math.round(r.meanSafetyScore),
                   color: '#2563eb',
                 }))}
@@ -182,7 +242,7 @@ export function BenchmarkPage() {
               <BarChart
                 height={150}
                 data={baselineRows.map((r) => ({
-                  label: r.scenarioId.replace(/_/g, ' ').slice(0, 12),
+                  label: SHORT_SCENARIO[r.scenarioId] ?? r.scenarioName,
                   value: Math.round(r.meanSafetyScore),
                   color: '#64748b',
                 }))}

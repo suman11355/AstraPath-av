@@ -31,7 +31,7 @@ export function DashboardPage() {
             Adaptive path planning &amp; collision avoidance · unstructured Indian roads
           </p>
         </div>
-        <Link to="/simulation" className="rounded-lg border border-blue-600 bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">
+        <Link to="/simulation" className="rounded-md bg-neon px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-90">
           Open Simulation Console →
         </Link>
       </div>
@@ -39,7 +39,7 @@ export function DashboardPage() {
       {/* Stat strip */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
         <StatPill label="Ego speed" value={ego ? fmt(ego.speedKmh, 1) : '—'} unit="km/h" color="#2563eb" pulse={!!ego} />
-        <StatPill label="Sim time" value={frame ? fmt(frame.clock / 1000, 1) : '—'} unit="s" color="#0284c7" />
+        <StatPill label="Sim time" value={frame ? fmt(frame.clock, 1) : '—'} unit="s" color="#0284c7" />
         <StatPill label="Safety state" value={frame ? SAFETY_LEVELS[frame.safetyState] : '—'} color={SAFETY_COLORS[frame?.safetyState ?? 'SAFE']} />
         <StatPill label="Min TTC" value={metrics ? formatTtc(metrics.minTTC ?? Infinity) : '∞'} color="#d97706" />
         <StatPill label="Replans" value={metrics ? metrics.replanCount : frame?.replans.length ?? 0} color="#7c3aed" />
@@ -47,37 +47,35 @@ export function DashboardPage() {
       </div>
 
       {/* Core Problem vs. Adaptive Solution Blueprint */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-card">
+      <div className="panel p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stroke pb-3">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-blue-600">Architecture Comparison</span>
-            <h2 className="text-base font-bold text-txt-main">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-neon">Architecture Comparison</span>
+            <h2 className="mt-0.5 text-base font-semibold tracking-tight text-txt-main">
               Baseline Lane-Following vs. Adaptive Drivable-Space Planning
             </h2>
           </div>
-          <div className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-            Closed-Loop Indian Road Autonomy
-          </div>
+          <Badge color="#10b981">Closed-Loop Indian Road Autonomy</Badge>
         </div>
 
         <div className="mt-3 grid gap-3 md:grid-cols-2">
-          <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-red-600">Traditional AV Approach (Fails in India)</span>
+          <div className="rounded-md border border-stroke border-l-2 border-l-danger bg-panel-2/50 p-3">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-danger">Traditional AV Approach (Fails in India)</span>
             <p className="mt-1 text-xs text-muted leading-relaxed">
               Assumes clear lane markings, proper traffic lights, strict lane discipline, and predictable motion. When facing unmarked village roads, cattle, weaving auto-rickshaws, and jaywalkers, traditional lane-following breaks down.
             </p>
             <div className="mt-2 font-mono text-[10px] text-txt-dim">
-              Lane Detection ➔ Lane Following ➔ Fixed Rigid Path ➔ <span className="text-red-600 font-bold">Failure</span>
+              Lane Detection → Lane Following → Fixed Rigid Path → <span className="font-semibold text-danger">Failure</span>
             </div>
           </div>
 
-          <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700">Our Adaptive Approach (The Brain)</span>
+          <div className="rounded-md border border-stroke border-l-2 border-l-neon bg-panel-2/50 p-3">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-neon">Our Adaptive Approach (The Brain)</span>
             <p className="mt-1 text-xs text-txt-dim leading-relaxed">
-              Never asks <span className="text-txt-main font-semibold">"Which lane should I follow?"</span> Instead asks: <span className="text-blue-700 font-semibold">"Which part of the road is currently safe to drive through right now?"</span> Dynamically perceives, predicts 2–3s motion, plans safe paths, and replans in real time.
+              Never asks <span className="text-txt-main font-semibold">"Which lane should I follow?"</span> Instead asks: <span className="text-neon font-semibold">"Which part of the road is currently safe to drive through right now?"</span> Dynamically perceives, predicts 2–3s motion, plans safe paths, and replans in real time.
             </p>
-            <div className="mt-2 font-mono text-[10px] text-blue-700 font-medium">
-              Sense ➔ Fuse &amp; Track ➔ Predict ➔ Risk (TTC) ➔ 9-Candidate Planner ➔ Control
+            <div className="mt-2 font-mono text-[10px] font-medium text-neon">
+              Sense → Fuse &amp; Track → Predict → Risk (TTC) → 9-Candidate Planner → Control
             </div>
           </div>
         </div>

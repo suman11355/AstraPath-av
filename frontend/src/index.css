@@ -4,15 +4,15 @@
 
 :root {
   color-scheme: light;
-  --c-void: 248 250 252;
+  --c-void: 245 247 250;
   --c-panel: 255 255 255;
-  --c-panel-2: 241 245 249;
+  --c-panel-2: 241 244 249;
   --c-stroke: 226 232 240;
   --c-neon: 37 99 235;
   --c-neon-2: 79 70 229;
   --c-neon-3: 16 185 129;
   --c-warn: 217 119 6;
-  --c-danger: 239 68 68;
+  --c-danger: 220 38 38;
   --c-muted: 100 116 139;
   --c-txt-dim: 51 65 85;
   --c-txt-main: 15 23 42;
@@ -20,18 +20,18 @@
 
 [data-theme='dark'] {
   color-scheme: dark;
-  --c-void: 7 11 22;
-  --c-panel: 15 23 42;
-  --c-panel-2: 23 33 56;
-  --c-stroke: 36 49 77;
-  --c-neon: 34 211 238;
-  --c-neon-2: 129 140 248;
+  --c-void: 11 13 17;
+  --c-panel: 18 21 28;
+  --c-panel-2: 26 30 39;
+  --c-stroke: 40 46 58;
+  --c-neon: 59 130 246;
+  --c-neon-2: 99 102 241;
   --c-neon-3: 16 185 129;
   --c-warn: 245 158 11;
-  --c-danger: 248 113 113;
-  --c-muted: 148 163 184;
-  --c-txt-dim: 203 213 225;
-  --c-txt-main: 241 245 249;
+  --c-danger: 239 68 68;
+  --c-muted: 142 152 168;
+  --c-txt-dim: 196 204 216;
+  --c-txt-main: 243 245 248;
 }
 
 html,
@@ -67,25 +67,22 @@ body {
 
 /* Utility classes */
 .panel {
-  @apply rounded-xl border border-stroke bg-panel shadow-card transition-colors duration-200;
+  @apply rounded-lg border border-stroke bg-panel shadow-card transition-colors duration-200;
 }
 .font-mono {
   font-variant-numeric: tabular-nums;
 }
 .glow-ring {
-  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.12), 0 2px 8px rgba(37, 99, 235, 0.08);
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.14);
 }
 [data-theme='dark'] .glow-ring {
-  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.25), 0 0 18px rgba(34, 211, 238, 0.1);
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.28);
 }
 .grid-bg {
-  background-image:
-    radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.25) 1px, transparent 0);
-  background-size: 24px 24px;
+  background-color: rgb(var(--c-void));
 }
 [data-theme='dark'] .grid-bg {
-  background-image:
-    radial-gradient(circle at 1px 1px, rgba(56, 189, 248, 0.12) 1px, transparent 0);
+  background-color: rgb(var(--c-void));
 }
 [data-theme='dark'] .bg-white {
   background-color: rgb(var(--c-panel));
@@ -120,7 +117,7 @@ body {
   border-color: rgba(16, 185, 129, 0.35);
 }
 [data-theme='dark'] .text-emerald-700 {
-  color: rgb(var(--c-ok));
+  color: rgb(var(--c-neon-3));
 }
 [data-theme='dark'] .text-slate-600 {
   color: rgb(var(--c-txt-dim));

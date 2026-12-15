@@ -88,7 +88,7 @@ export function ArchitecturePage() {
                     </div>
                     <div className="flex justify-between font-mono text-[10px] text-txt-dim">
                       <span>{st ? formatMs(st.latencyMs) : '—'}</span>
-                      <span>@{st?.lastTick.toFixed(1) ?? '—'}s</span>
+                      <span>{frame ? (frame.running ? 'Updated <1s ago' : `${frame.clock.toFixed(1)} s`) : '—'}</span>
                     </div>
                     {st?.message && <div className="mt-1 text-[10px] text-warn">{st.message}</div>}
                   </div>
@@ -97,17 +97,12 @@ export function ArchitecturePage() {
             </div>
           </Card>
 
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <Card title="Pipeline status summary">
-              <div className="space-y-3">
-                {(PIPELINE as ModuleName[]).map((m) => <ModuleMeter key={m} name={MODULE_LABELS[m]} status={states?.[m]?.status ?? 'warning'} />)}
-              </div>
-            </Card>
+          <div className="mt-4">
             <Card title="Runtime">
               <div className="space-y-2 text-sm">
-                <div className="flex justify-between"><span className="text-muted">Sim clock</span><span className="font-mono">{frame ? (frame.clock / 1000).toFixed(1) + ' s' : '—'}</span></div>
+                <div className="flex justify-between"><span className="text-muted">Sim clock</span><span className="font-mono">{frame ? frame.clock.toFixed(1) + ' s' : '—'}</span></div>
                 <div className="flex justify-between"><span className="text-muted">Sim speed</span><span className="font-mono">{frame?.simSpeed ?? '—'}x</span></div>
-                <div className="flex justify-between"><span className="text-muted">Base dt</span><span className="font-mono">{frame ? (frame.dt / 1000).toFixed(3) + ' s' : '—'}</span></div>
+                <div className="flex justify-between"><span className="text-muted">Base dt</span><span className="font-mono">{frame ? frame.dt.toFixed(3) + ' s' : '—'}</span></div>
                 <div className="flex justify-between"><span className="text-muted">Status</span><Badge color={frame?.status === 'running' ? '#00ffa3' : '#38e1ff'} dot>{frame?.status ?? 'idle'}</Badge></div>
                 <div className="flex justify-between"><span className="text-muted">Scenario</span><span className="font-mono">{frame?.scenarioName ?? '—'}</span></div>
               </div>

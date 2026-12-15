@@ -340,8 +340,8 @@ export function RoadSim({
           );
         })}
 
-        {/* fused detection markers */}
-        {(frame.fused ?? []).map((t) => {
+        {/* tracked / fused detection markers */}
+        {(frame.tracks ?? frame.fused ?? []).map((t) => {
           const c = wp({ x: t.position.x, y: t.position.y });
           return (
             <g key={`fus-${t.id}`}>
@@ -352,17 +352,14 @@ export function RoadSim({
             </g>
           );
         })}
-
-        {/* Speed HUD */}
-        {ego && (
-          <g>
-            <rect x={10} y={10} width={156} height={28} rx={8} fill="rgba(15,23,42,0.85)" stroke="rgba(56,189,248,0.35)" strokeWidth="1" />
-            <text x={20} y={28} fontSize="11" fill="#38bdf8" fontWeight={700} className="select-none">
-              ASTRAPATH · {ego.speedKmh.toFixed(1)} km/h
-            </text>
-          </g>
-        )}
       </svg>
+
+      {/* Unclipped Speed HUD overlay */}
+      {ego && (
+        <div className="pointer-events-none absolute left-2.5 top-2.5 rounded-lg border border-sky-400/35 bg-slate-950/85 px-2.5 py-1 font-mono text-[11px] font-bold text-sky-400 backdrop-blur">
+          ASTRAPATH · {ego.speedKmh.toFixed(1)} km/h
+        </div>
+      )}
 
       {/* Legend overlay */}
       <div className="pointer-events-none absolute bottom-2 left-2 flex flex-wrap gap-2.5 rounded-lg bg-slate-950/70 px-2.5 py-1 text-[9px] uppercase tracking-wider text-slate-300 backdrop-blur">

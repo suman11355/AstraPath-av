@@ -214,8 +214,8 @@ export function DashcamCVPage() {
         <StatPill
           label="MOG2 Vehicles"
           value={activeSample?.vehCount ?? 0}
-          unit={activeSample?.leadBrake ? 'BRAKE ON' : 'CLEAR'}
-          color={activeSample?.leadBrake ? '#ef4444' : '#10b981'}
+          unit={activeSample?.leadBrake && (activeSample?.vehCount ?? 0) > 0 ? 'BRAKE ON' : 'CLEAR'}
+          color={activeSample?.leadBrake && (activeSample?.vehCount ?? 0) > 0 ? '#ef4444' : '#10b981'}
         />
       </div>
 

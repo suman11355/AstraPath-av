@@ -1,6 +1,8 @@
 import type {
+  ActiveHazard,
   ActorState,
   CandidateTrajectory,
+  DecisionPriorityState,
   EgoState,
   EventKind,
   MetricsBundle,
@@ -29,7 +31,7 @@ import { fuseSensors } from './sensorFusion';
 import { trackObjects, predictTrack, classifyIntent } from './tracking';
 import { assessRisks, overallSafety } from './risk';
 import { planAdaptive, PlanOptions } from './planner';
-import { vehicleControl } from './controller';
+import { vehicleControl, runFastAEB } from './controller';
 import { SCENARIOS, getScenario } from './scenarios';
 import { buildMetrics, createMetricCtx, recordTick, type MetricCtx } from './metrics';
 import { clamp, dist, random, setSeed } from '../utils/math';
@@ -66,6 +68,10 @@ export class Simulator {
   private risks: RiskAssessment[] = [];
   private safetyState: import('@adaptive-av/shared').SafetyState = 'SAFE';
   private drivingState: string = 'IDLE';
+  private decisionPriority: DecisionPriorityState = 'Cruise';
+  private emergencyBrakeActive = false;
+  private activeHazard: ActiveHazard | null = null;
+  private lastReplanLatencyMs = 0;
   private trajectory: PlannedTrajectory = { points: [], type: 'idle', cost: 0, generatedAt: 0, planningLatencyMs: 0, fromReplan: false };
   private candidates: CandidateTrajectory[] = [];
   private selectedId = '';
@@ -73,6 +79,7 @@ export class Simulator {
   private events: ShutdownEvent[] = [];
   private metricCtx: MetricCtx = createMetricCtx();
   private lastReplanTime = 0;
+  private lastSafetyLogTime = -1;
   private latencyHistory: number[] = [];
   private modLatency: Record<ModuleName, number> = {
     perception: 0,
@@ -110,15 +117,15 @@ export class Simulator {
       class: 'car',
       position: { x: 0, y: -8 },
       heading: Math.PI / 2,
-      velocityVec: { x: 0, y: 4 },
-      velocity: 4,
+      velocityVec: { x: 0, y: 0 },
+      velocity: 0,
       acceleration: 0,
       dimensions: { length: 4.5, width: 1.9, height: 1.5 },
       isEgo: true,
       isDynamic: true,
       steering: 0,
-      speedMs: 4,
-      speedKmh: 14.4,
+      speedMs: 0,
+      speedKmh: 0,
       throttle: 0,
       brake: 0,
       gear: 'D',
@@ -241,6 +248,7 @@ export class Simulator {
     this.completedRun = null;
     this.collidedWith = undefined;
     this.lastReplanTime = 0;
+    this.lastSafetyLogTime = -1;
     this.ego = this.makeEgo();
     this.sensors = buildFallbackSensors() as unknown as Record<SensorId, SensorStatus>;
     this.tracks = [];
@@ -257,8 +265,29 @@ export class Simulator {
     this.latencyHistory = [];
     this.safetyState = 'SAFE';
     this.drivingState = 'IDLE';
+    this.decisionPriority = 'Cruise';
+    this.emergencyBrakeActive = false;
+    this.activeHazard = null;
+    this.lastReplanLatencyMs = 0;
     this.world = buildWorld(getScenario(this.scenarioId)!.kind, this.params);
     this.actors.populate(this.world, this.params, this.scenarioId);
+    // Populate initial sensor/fusion/track/risk snapshot at t=0 so all tabs stay in sync when IDLE
+    const gtActors = this.actors.getActors();
+    this.sensors = sensing(this.ego, gtActors, this.params, 0) as unknown as Record<SensorId, SensorStatus>;
+    this.fused = fuseSensors(this.sensors, this.params);
+    this.tracks = trackObjects([], this.fused, this.params);
+    this.predictions = this.tracks.map((tr) => {
+      const intent = classifyIntent(tr);
+      return {
+        trackId: tr.id,
+        horizonSec: 3.5,
+        waypoints: predictTrack(tr, 3.5, 9),
+        confidence: Math.min(0.98, tr.confidence * (intent === 'straight' ? 1 : 0.9)),
+        intent,
+      };
+    });
+    this.risks = assessRisks(this.ego, this.tracks);
+    this.safetyState = overallSafety(this.risks).state;
     if (!soft) this.emitLog('system', 'success', 'World initialized', 'Road network + road users spawned');
   }
 
@@ -361,7 +390,8 @@ export class Simulator {
     const risk = overallSafety(this.risks);
     this.safetyState = risk.state;
     this.modLatency.risk_assessment = performance.now() - tRisk;
-    if (risk.state !== prevSafety) {
+    if (risk.state !== prevSafety && (this.lastSafetyLogTime < 0 || t - this.lastSafetyLogTime >= 0.5)) {
+      this.lastSafetyLogTime = t;
       this.emitLog('safety_state', severityFrom(stateToLevel(risk.state)), `Safety state ${risk.state}`, `Max collision prob ${(risk.maxProb * 100).toFixed(0)}%`);
     }
 
@@ -383,6 +413,7 @@ export class Simulator {
       plan = planAdaptive(this.ego, [], this.world, [], this.params, planOptions, t, this.plannerMode);
     }
     const planLatency = performance.now() - planStart;
+    this.lastReplanLatencyMs = Math.round(planLatency * 100) / 100;
     this.modLatency.path_planning = planLatency;
     this.modLatency.decision = planLatency * 0.2;
     this.latencyHistory.push(planLatency);
@@ -392,13 +423,86 @@ export class Simulator {
     this.selectedId = plan.decision.selectedId;
     const chosen = this.candidates.find((c) => c.id === this.selectedId);
 
-    // Detect replan triggers - prioritize pothole hazard first
+    // Fast-loop synchronous AEB & TTC check against the active swept trajectory
+    const fastAeb = runFastAEB(this.ego, this.risks, this.tracks, this.trajectory.points);
+
+    // Detect pothole hazard ahead
     const potholeHazard = this.risks.find((r) => {
       if (r.classification !== 'pothole') return false;
-      const track = this.tracks.find((t) => t.id === r.trackId);
-      const isAhead = track ? track.position.y > this.ego.position.y : r.relativeSpeed > 0;
-      return isAhead && r.distance < 24 && r.distance > 0.8;
+      const track = this.tracks.find((tr) => tr.id === r.trackId);
+      const isAhead = track ? track.position.y > this.ego.position.y - 1.5 : r.relativeSpeed > 0;
+      return isAhead && r.distance < 24 && r.distance > 0.5;
     });
+
+    // 7. Control (dt is already scaled by simSpeed in tick())
+    const tCtrl = performance.now();
+    const { ego: newEgo, control } = vehicleControl(
+      this.ego,
+      this.trajectory.points,
+      this.risks,
+      dt,
+      this.params,
+      1,
+      getScenario(this.scenarioId)!.kind,
+      this.tracks,
+      fastAeb,
+    );
+    this.modLatency.vehicle_control = performance.now() - tCtrl;
+    if (control.state === 'EMERGENCY_BRAKE' || control.state === 'STOP_AND_GO') {
+      this.drivingState = control.state;
+    }
+    this.ego = newEgo;
+
+    // Consolidate authoritative state with strict decision priority:
+    // Emergency Brake > Pothole Stop / Bypass > Stop / Yield > Creep > Overtake > Cruise
+    this.emergencyBrakeActive = control.aebActive || control.state === 'EMERGENCY_BRAKE';
+    const isPotholeStop =
+      !!potholeHazard &&
+      (chosen?.type === 'slow_stop' || chosen?.type === 'emergency' || this.emergencyBrakeActive || control.brake > 0.4);
+    const isPotholeBypass = !!potholeHazard && !isPotholeStop;
+
+    if (this.emergencyBrakeActive) {
+      this.decisionPriority = 'EmergencyBrake';
+    } else if (isPotholeStop) {
+      this.decisionPriority = 'PotholeStop';
+    } else if (isPotholeBypass) {
+      this.decisionPriority = 'PotholeBypass';
+    } else if (control.state === 'STOP_AND_GO' || chosen?.type === 'slow_stop' || this.drivingState === 'STOPPED') {
+      this.decisionPriority = this.ego.speedMs < 0.25 || control.speedDesired < 0.3 ? 'Stop' : 'Yield';
+    } else if (this.drivingState === 'YIELDING') {
+      this.decisionPriority = 'Yield';
+    } else if (this.scenarioId === 'dense_market' && this.ego.speedKmh < 12 && this.ego.speedMs > 0.2) {
+      this.decisionPriority = 'Creep';
+    } else if (chosen?.type === 'overtake' || chosen?.type === 'left_lane_change' || chosen?.type === 'right_lane_change' || chosen?.type === 'merge') {
+      this.decisionPriority = 'Overtake';
+    } else {
+      this.decisionPriority = 'Cruise';
+    }
+
+    if (potholeHazard) {
+      const action = this.emergencyBrakeActive
+        ? 'emergency_brake'
+        : isPotholeStop
+          ? 'pothole_stop'
+          : 'pothole_bypass';
+      const vehicleAction = this.emergencyBrakeActive
+        ? 'Emergency Brake Applied'
+        : isPotholeStop
+          ? 'Stopping Before Pothole'
+          : 'Bypassing Hazard';
+      this.activeHazard = {
+        trackId: potholeHazard.trackId,
+        classification: 'pothole',
+        distance: potholeHazard.distance,
+        action,
+        trajectoryLabel: chosen?.label ?? 'Slow & stop',
+        vehicleAction,
+      };
+    } else {
+      this.activeHazard = null;
+    }
+
+    // Detect replan triggers - prioritize pothole hazard first
     const triggeredBy = potholeHazard ?? this.risks.find(
       (r) =>
         (r.level === 'CRITICAL' && r.ttc < 2.5 && r.ttc > 0 && r.ttc < 1000) ||
@@ -408,11 +512,17 @@ export class Simulator {
       this.lastReplanTime = t;
       const before = this.trajectory.points;
       const after = chosen?.points ?? [];
+      const altLabel = chosen?.label ?? 'Shift left';
+      const potholeStatus = this.emergencyBrakeActive
+        ? 'Emergency brake applied'
+        : isPotholeStop
+          ? 'Stopping before hazard'
+          : `Bypassing via ${altLabel}`;
       this.replanQueue.push({
         id: `rp_${this.epoch}_${Math.floor(random() * 1e4)}`,
         time: t,
         reason: triggeredBy.classification === 'pothole'
-          ? 'POTHOLE DETECTED , SLOW YOUR VEHICLE — Emergency brake applied, alternative path chosen'
+          ? `POTHOLE DETECTED — ${potholeStatus}`
           : `Obstacle ${triggeredBy.trackId} (${triggeredBy.classification}) TTC ${triggeredBy.ttc.toFixed(2)}s`,
         triggerTrackId: triggeredBy.trackId,
         latencyMs: planLatency,
@@ -422,28 +532,23 @@ export class Simulator {
       this.metricCtx.replanCount++;
       this.metricCtx.replanLatencies.push(planLatency);
       if (triggeredBy.classification === 'pothole') {
-        this.emitLog('pothole_detected', 'critical', 'POTHOLE DETECTED , SLOW YOUR VEHICLE', `Emergency brake applied · Alternative path chosen · Dist ${triggeredBy.distance.toFixed(1)}m`);
+        this.emitLog(
+          'pothole_detected',
+          this.emergencyBrakeActive ? 'critical' : 'warning',
+          'POTHOLE DETECTED , SLOW YOUR VEHICLE',
+          `${potholeStatus} · Dist ${triggeredBy.distance.toFixed(1)}m`,
+        );
       } else {
         this.emitLog('replanning', 'warning', 'Replanning initiated', `${triggeredBy.classification} at TTC ${triggeredBy.ttc.toFixed(2)}s`);
       }
-      const altLabel = chosen?.label ?? 'Shift left';
       const safeMsg = triggeredBy.classification === 'pothole'
         ? `Alternative path chosen (${altLabel})`
         : `Safe trajectory selected`;
       this.emitLog('safe_trajectory_selected', 'success', safeMsg, `${altLabel} cost ${chosen?.cost.toFixed(2) ?? '-'}`);
     }
 
-    // 7. Control (dt is already scaled by simSpeed in tick())
-    const tCtrl = performance.now();
-    const { ego: newEgo, control } = vehicleControl(this.ego, this.trajectory.points, this.risks, dt, this.params, 1, getScenario(this.scenarioId)!.kind);
-    this.modLatency.vehicle_control = performance.now() - tCtrl;
-    if (control.state === 'EMERGENCY_BRAKE' || control.state === 'STOP_AND_GO') {
-      this.drivingState = control.state;
-    }
-    this.ego = newEgo;
-
     // 8. Advance actors (dt is already scaled by simSpeed)
-    this.actors.step(dt, this.params, this.world, this.ego.position);
+    this.actors.step(dt, this.params, this.world, this.ego);
 
     // Collision detection (axis-aligned box overlap, world frame)
     const nearEgo = this.actors.getActors().find((a) => {
@@ -452,7 +557,10 @@ export class Simulator {
       const dy = Math.abs(a.position.y - this.ego.position.y);
       const overlapX = (a.dimensions.width / 2 + this.ego.dimensions.width / 2) * 0.78;
       const overlapY = (a.dimensions.length / 2 + this.ego.dimensions.length / 2) * 0.78;
-      return dx < overlapX && dy < overlapY;
+      if (!(dx < overlapX && dy < overlapY)) return false;
+      // Prevent invalid zero-speed collisions when ego is stationary and a dynamic NPC brushes past
+      if (a.class !== 'pothole' && this.ego.speedMs <= 0.15) return false;
+      return true;
     });
     if (nearEgo) {
       this.metricCtx.collisions++;
@@ -519,6 +627,10 @@ export class Simulator {
     this.running = false;
     this.paused = false;
     this.status = outcome === 'completed' ? 'completed' : 'stopped';
+    this.ego.speedMs = 0;
+    this.ego.speedKmh = 0;
+    this.ego.velocity = 0;
+    this.ego.velocityVec = { x: 0, y: 0 };
     this.completedAt = Date.now();
     this.completedRun = outcome;
     const summary = this.getMetrics();
@@ -566,10 +678,15 @@ export class Simulator {
       actors,
       sensors: this.sensors as any,
       fused: this.fused,
+      tracks: this.tracks,
       predictions: this.predictions,
       risks: this.risks,
       safetyState: this.safetyState,
       drivingState: this.drivingState as any,
+      decisionPriority: this.decisionPriority,
+      emergencyBrakeActive: this.emergencyBrakeActive,
+      activeHazard: this.activeHazard,
+      replanningLatencyMs: this.lastReplanLatencyMs,
       currentTrajectory: this.trajectory,
       candidates: this.candidates,
       selectedTrajectoryId: this.selectedId,
@@ -582,9 +699,8 @@ export class Simulator {
   }
 
   private moduleHealth(): Record<ModuleName, ModuleHealth> {
-    const now = performance.now();
     const faults = this.params.sensorFaults ?? [];
-    const base = { lastTick: now };
+    const base = { lastTick: Math.round(this.simClock * 10) / 10 };
     const r = (ms: number) => Math.round(ms * 1000) / 1000;
     const percStatus = faults.length >= 2 ? 'warning' : faults.length === 1 ? 'degraded' : 'healthy';
     return {

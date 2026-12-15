@@ -86,24 +86,23 @@ export function assessRisks(ego: EgoState, tracks: TrackedObject[]): RiskAssessm
       levelIndex,
       level,
       reason: reasons,
-      dangerZone: prob > 0.5 ? 'critical' : prob > 0.2 ? 'warning' : 'safe',
+      dangerZone: level === 'CRITICAL' ? 'critical' : level === 'WARNING' ? 'warning' : 'safe',
     });
   }
   return risks.sort((a, b) => b.collisionProbability - a.collisionProbability);
 }
 
 export function toSafetyLevel(ttc: number, prob: number, distance: number): { level: SafetyState; levelIndex: number } {
-  const critical = ttc !== INF_TTC && ttc < 1.4 && distance < 14;
-  const warning = ttc !== INF_TTC && ttc < 3.0 && distance < 22;
-  const caution = ttc !== INF_TTC && (ttc < 6.0 || distance < 8);
-  const highProb = prob > 0.45;
-  if (critical || (highProb && distance < 10)) {
+  const critical = (ttc !== INF_TTC && ttc < 1.4 && distance < 14) || prob >= 0.6;
+  const warning = (ttc !== INF_TTC && ttc < 3.0 && distance < 22) || prob >= 0.35;
+  const caution = (ttc !== INF_TTC && (ttc < 6.0 || distance < 8)) || prob > 0.15;
+  if (critical) {
     return { level: 'CRITICAL', levelIndex: 3 };
   }
-  if (warning || (highProb && distance < 20)) {
+  if (warning) {
     return { level: 'WARNING', levelIndex: 2 };
   }
-  if (caution || prob > 0.15) {
+  if (caution) {
     return { level: 'CAUTION', levelIndex: 1 };
   }
   return { level: 'SAFE', levelIndex: 0 };

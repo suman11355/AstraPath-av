@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Navigation, Compass, BatteryCharging, ShieldCheck, AlertOctagon, CloudRain, CloudFog, Moon } from 'lucide-react';
 import type { WeatherCondition } from '@adaptive-av/shared';
+import { useIsDarkTheme } from '../lib/ui';
+import { EgoCar3D } from './TeslaCarSvg';
 
 export interface SplitNavActor {
   id: string;
@@ -20,6 +22,7 @@ interface TeslaSplitNavProps {
   decisionState: string;
   decisionReason?: string;
   isRunning: boolean;
+  nominalSamples?: Array<{ x: number; y: number }>;
   plannedSamples: Array<{ x: number; y: number }>;
   visibleActors: SplitNavActor[];
   passingActorIds: string[];
@@ -58,7 +61,7 @@ const SCENARIO_META: Record<
     lanes: ['left', 'straight', 'straight', 'right'],
   },
   highway: {
-    speedLimit: 58,
+    speedLimit: 60,
     roadName: 'NH-48 Merge Corridor',
     nextTurn: 'Merge left · Watch cut-ins',
     distTotalM: 900,
@@ -220,6 +223,7 @@ export function TeslaSplitNav({
   decisionState,
   decisionReason,
   isRunning,
+  nominalSamples,
   plannedSamples,
   visibleActors,
   passingActorIds,
@@ -238,23 +242,24 @@ export function TeslaSplitNav({
   const isEmergency = decisionState === 'EmergencyBrake';
   const isBraking = isEmergency || decisionState === 'Stop' || speedKph < 2;
   const scrollDist = (egoT * 720) % 44;
-  const isNight = weather === 'night';
+  const isDarkTheme = useIsDarkTheme();
+  const isNight = weather === 'night' || (weather !== 'fog' && weather !== 'rain' && isDarkTheme);
   const isRain = weather === 'rain';
   const isFog = weather === 'fog';
   const blinkerOn = Math.floor(tick / 3) % 2 === 0;
 
-  // Steering lean + upcoming road curve estimation
+  const roadSamples = nominalSamples && nominalSamples.length > 1 ? nominalSamples : plannedSamples;
+
+  // Steering lean + upcoming road curve estimation (anchored continuously at egoPos)
   const { steerDeg, roadCenterLat } = useMemo(() => {
-    const startIdx = Math.max(0, Math.floor(egoT * (plannedSamples.length - 1)));
+    const startIdx = Math.max(0, Math.floor(egoT * (roadSamples.length - 1)));
     const curvePts: Array<{ f: number; l: number }> = [{ f: 0, l: 0 }];
-    for (let i = startIdx; i < plannedSamples.length; i++) {
-      const loc = toEgoLocal(plannedSamples[i].x, plannedSamples[i].y, egoPos);
+    for (let i = startIdx + 1; i < roadSamples.length; i++) {
+      const loc = toEgoLocal(roadSamples[i].x, roadSamples[i].y, egoPos);
       if (loc.forward > 4 && loc.forward < 360) {
         curvePts.push({ f: loc.forward, l: loc.lateral });
       }
     }
-    const ahead = curvePts[Math.min(curvePts.length - 1, 2)];
-    const steer = ahead ? Math.max(-9, Math.min(9, ahead.l * 0.16)) : 0;
 
     // Piecewise linear interpolation of road lateral offset at forward distance f
     const sampleCurve = (f: number): number => {
@@ -269,8 +274,9 @@ export function TeslaSplitNav({
       }
       return curvePts[curvePts.length - 1].l;
     };
+    const steer = Math.max(-9, Math.min(9, sampleCurve(75) * 0.14));
     return { steerDeg: steer, roadCenterLat: sampleCurve };
-  }, [plannedSamples, egoT, egoPos]);
+  }, [roadSamples, egoT, egoPos]);
 
   // Suspension pitch & roll
   const pitchY = isEmergency ? 3.5 : isBraking ? 2 : speedKph > 25 ? -1 : 0;
@@ -287,17 +293,15 @@ export function TeslaSplitNav({
   const fsdPathD = useMemo(() => {
     const startIdx = Math.max(0, Math.floor(egoT * (plannedSamples.length - 1)));
     const aheadPts: ProjectedPt[] = [];
-    for (let i = startIdx; i < plannedSamples.length; i++) {
+    const anchor = project3D(14, 0, LW, L_HORIZON, L_GROUND, 1.9, 360, 4.4);
+    if (anchor) aheadPts.push(anchor);
+    for (let i = startIdx + 1; i < plannedSamples.length; i++) {
       const p = plannedSamples[i];
       const loc = toEgoLocal(p.x, p.y, egoPos);
-      if (loc.forward >= 10 && loc.forward <= 340) {
+      if (loc.forward >= 16 && loc.forward <= 340) {
         const pr = project3D(loc.forward, loc.lateral, LW, L_HORIZON, L_GROUND, 1.9, 360, 4.4);
         if (pr) aheadPts.push(pr);
       }
-    }
-    if (aheadPts.length === 0 || aheadPts[0].forward > 22) {
-      const anchor = project3D(14, 0, LW, L_HORIZON, L_GROUND, 1.9, 360, 4.4);
-      if (anchor) aheadPts.unshift(anchor);
     }
     return buildSmoothRibbon(aheadPts, 22);
   }, [plannedSamples, egoT, egoPos]);
@@ -341,28 +345,39 @@ export function TeslaSplitNav({
   const tiltFactor = is2d ? 1.0 : 4.1;
 
   const navRoadData = useMemo(() => {
-    const startIdx = Math.max(0, Math.floor(egoT * (plannedSamples.length - 1)));
-    const pts: ProjectedPt[] = [];
-    for (let i = startIdx; i < plannedSamples.length; i++) {
-      const p = plannedSamples[i];
+    const startIdxR = Math.max(0, Math.floor(egoT * (roadSamples.length - 1)));
+    const roadPts: ProjectedPt[] = [];
+    const egoStart = project3D(-10, 0, RW, R_HORIZON, R_GROUND, 2.05, 440, tiltFactor, is2d);
+    if (egoStart) roadPts.push(egoStart);
+    for (let i = startIdxR + 1; i < roadSamples.length; i++) {
+      const p = roadSamples[i];
       const loc = toEgoLocal(p.x, p.y, egoPos);
-      if (loc.forward >= -10 && loc.forward <= 430) {
+      if (loc.forward >= 8 && loc.forward <= 430) {
         const pr = project3D(loc.forward, loc.lateral, RW, R_HORIZON, R_GROUND, 2.05, 440, tiltFactor, is2d);
-        if (pr) pts.push(pr);
+        if (pr) roadPts.push(pr);
       }
     }
-    if (pts.length === 0 || pts[0].forward > 12) {
-      const egoStart = project3D(-10, 0, RW, R_HORIZON, R_GROUND, 2.05, 440, tiltFactor, is2d);
-      if (egoStart) pts.unshift(egoStart);
+
+    const startIdxP = Math.max(0, Math.floor(egoT * (plannedSamples.length - 1)));
+    const routePts: ProjectedPt[] = [];
+    if (egoStart) routePts.push(egoStart);
+    for (let i = startIdxP + 1; i < plannedSamples.length; i++) {
+      const p = plannedSamples[i];
+      const loc = toEgoLocal(p.x, p.y, egoPos);
+      if (loc.forward >= 8 && loc.forward <= 430) {
+        const pr = project3D(loc.forward, loc.lateral, RW, R_HORIZON, R_GROUND, 2.05, 440, tiltFactor, is2d);
+        if (pr) routePts.push(pr);
+      }
     }
-    if (pts.length < 2) {
+
+    if (roadPts.length < 2) {
       return { roadPoly: '', routeRibbon: '', routeCenter: '', laneLines: [] as string[], chevrons: [] as ProjectedPt[] };
     }
-    const { ribbon: roadPoly } = buildSmoothRibbon(pts, 112);
-    const { ribbon: routeRibbon, center: routeCenter } = buildSmoothRibbon(pts, 21);
-    const lDivider = smoothPolylineD(buildOffsetStrip(pts, -37));
-    const rDivider = smoothPolylineD(buildOffsetStrip(pts, 37));
-    const chevrons = pts.filter((_, i) => i > 0 && i % 3 === 0);
+    const { ribbon: roadPoly } = buildSmoothRibbon(roadPts, 112);
+    const { ribbon: routeRibbon, center: routeCenter } = buildSmoothRibbon(routePts.length >= 2 ? routePts : roadPts, 21);
+    const lDivider = smoothPolylineD(buildOffsetStrip(roadPts, -37));
+    const rDivider = smoothPolylineD(buildOffsetStrip(roadPts, 37));
+    const chevrons = (routePts.length >= 2 ? routePts : roadPts).filter((_, i) => i > 0 && i % 3 === 0);
     return {
       roadPoly,
       routeRibbon,
@@ -370,7 +385,7 @@ export function TeslaSplitNav({
       laneLines: [lDivider, rDivider],
       chevrons,
     };
-  }, [plannedSamples, egoT, egoPos, R_HORIZON, tiltFactor, is2d]);
+  }, [roadSamples, plannedSamples, egoT, egoPos, R_HORIZON, tiltFactor, is2d]);
 
   const crossRoadPoly = useMemo(() => {
     if (roadType !== 'intersection') return '';
@@ -779,32 +794,13 @@ export function TeslaSplitNav({
           <g
             transform={`translate(${(LW * 0.5 + steerDeg * 0.85).toFixed(1)}, ${(L_GROUND - 28 + pitchY).toFixed(1)}) rotate(${steerDeg.toFixed(1)}) scale(1, ${pitchScaleY})`}
           >
-            {/* Red brake light ground reflection */}
-            {isBraking && <ellipse cx="0" cy="22" rx="36" ry="11" fill="rgba(239,68,68,0.28)" />}
-            <ellipse cx="0" cy="22" rx="34" ry="8.5" fill="rgba(15,23,42,0.24)" />
-            <rect x="-29" y="6" width="8" height="14" rx="2" fill="#090d16" />
-            <rect x="21" y="6" width="8" height="14" rx="2" fill="#090d16" />
-            <path
-              d="M -29 14 C -31 2, -27 -15, -20 -23 C -12 -27, 12 -27, 20 -23 C 27 -15, 31 2, 29 14 C 27 19, -27 19, -29 14 Z"
-              fill="url(#egoBody)"
-              stroke={isEmergency ? '#ef4444' : '#1e293b'}
-              strokeWidth="1.2"
+            <EgoCar3D
+              isBraking={isBraking}
+              isEmergency={isEmergency}
+              turnLeft={turnLeft}
+              turnRight={turnRight}
+              blinkerOn={blinkerOn}
             />
-            <path
-              d="M -18 -19 C -10 -24, 10 -24, 18 -19 L 21 -2 C 12 -5, -12 -5, -21 -2 Z"
-              fill="#0f172a"
-              stroke="#64748b"
-              strokeWidth="0.7"
-            />
-            <path d="M -22 2 Q 0 -1 22 2" fill="none" stroke="#64748b" strokeWidth="1" opacity="0.7" />
-            <ellipse cx="-26" cy="-10" rx="4.5" ry="2.2" fill="#1e293b" />
-            <ellipse cx="26" cy="-10" rx="4.5" ry="2.2" fill="#1e293b" />
-            {/* Taillight bar + amber turn indicators */}
-            <path d="M -26 7 L -13 8" stroke={isBraking ? '#ff1e1e' : '#ef4444'} strokeWidth={isBraking ? '3.5' : '2.4'} strokeLinecap="round" />
-            <path d="M 13 8 L 26 7" stroke={isBraking ? '#ff1e1e' : '#ef4444'} strokeWidth={isBraking ? '3.5' : '2.4'} strokeLinecap="round" />
-            {turnLeft && blinkerOn && <circle cx="-25" cy="9" r="3" fill="#f59e0b" />}
-            {turnRight && blinkerOn && <circle cx="25" cy="9" r="3" fill="#f59e0b" />}
-            <rect x="-7" y="10" width="14" height="4" rx="1" fill="#e2e8f0" opacity="0.9" />
           </g>
         </svg>
 
@@ -832,18 +828,19 @@ export function TeslaSplitNav({
       </div>
 
       {/* ================= RIGHT PANE: 3D TILTED NAVIGATION MAP ================= */}
-      <div className="relative overflow-hidden bg-[#242c3d] lg:col-span-7">
+      {/* ================= RIGHT PANE: 3D NAVIGATION MAP ================= */}
+      <div className={`relative overflow-hidden lg:col-span-7 ${isNight ? 'bg-[#0b1120]' : 'bg-[#e6ecf4]'}`}>
         <svg viewBox={`0 0 ${RW} ${RH}`} className="h-full min-h-[380px] w-full select-none" preserveAspectRatio="xMidYMid slice">
           <defs>
             <linearGradient id="navGroundGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#cbd5e1" />
-              <stop offset="22%" stopColor="#334155" />
-              <stop offset="100%" stopColor="#1e293b" />
+              <stop offset="0%" stopColor={isNight ? '#0b1120' : '#dce5f0'} />
+              <stop offset="28%" stopColor={isNight ? '#162033' : '#e6edf6'} />
+              <stop offset="100%" stopColor={isNight ? '#0f172a' : '#dce4ee'} />
             </linearGradient>
             <linearGradient id="navHorizonMist" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={isNight ? '#0b1120' : '#dbe4f0'} stopOpacity="1" />
-              <stop offset="65%" stopColor={isNight ? '#0b1120' : '#dbe4f0'} stopOpacity="0.85" />
-              <stop offset="100%" stopColor={isNight ? '#0b1120' : '#dbe4f0'} stopOpacity="0" />
+              <stop offset="0%" stopColor={isNight ? '#0b1120' : '#e6ecf4'} stopOpacity="1" />
+              <stop offset="65%" stopColor={isNight ? '#0b1120' : '#e6ecf4'} stopOpacity="0.85" />
+              <stop offset="100%" stopColor={isNight ? '#0b1120' : '#e6ecf4'} stopOpacity="0" />
             </linearGradient>
             <linearGradient id="navRouteBlue" x1="0" y1="1" x2="0" y2="0">
               <stop offset="0%" stopColor="#1d4ed8" />
@@ -862,9 +859,7 @@ export function TeslaSplitNav({
               isNight
                 ? '#0b1120'
                 : roadType === 'village' || roadType === 'cattle'
-                ? '#2d3b2f'
-                : roadType === 'highway'
-                ? '#0f172a'
+                ? '#d9e5d6'
                 : 'url(#navGroundGrad)'
             }
           />

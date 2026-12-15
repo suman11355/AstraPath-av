@@ -5,7 +5,7 @@ import { SAFETY_LEVELS, SAFETY_COLORS, formatKmh } from '../lib/ui';
 import { LiveDot } from './ui';
 
 export function Header() {
-  const { frame, wsConnected, scenario = undefined } = useSimFrame();
+  const { frame, wsConnected, scenario = undefined, liveUiSpeedKmh } = useSimFrame();
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     const saved = typeof window !== 'undefined' ? localStorage.getItem('astrapath_theme') : null;
     return saved === 'light' ? 'light' : 'dark';
@@ -45,19 +45,21 @@ export function Header() {
           <span className="hidden sm:inline">{theme === 'dark' ? 'Night' : 'Day'}</span>
         </button>
         <div className="text-right">
-          <div className="font-mono text-lg font-bold leading-none text-txt-main">{frame?.ego ? formatKmh(frame.ego.speedKmh) : '—'}</div>
+          <div className="font-mono text-lg font-bold leading-none text-txt-main">
+            {liveUiSpeedKmh !== null ? formatKmh(liveUiSpeedKmh) : frame?.ego ? formatKmh(frame.ego.speedKmh) : '—'}
+          </div>
           <div className="text-[9px] uppercase tracking-wider text-muted">Ego speed</div>
         </div>
         <div className="hidden text-right sm:block">
-          <div className="font-mono text-lg font-bold leading-none text-neon">{frame ? (frame.clock / 1000).toFixed(1) + ' s' : '—'}</div>
+          <div className="font-mono text-lg font-bold leading-none text-neon">{frame ? frame.clock.toFixed(1) + ' s' : '—'}</div>
           <div className="text-[9px] uppercase tracking-wider text-muted">Sim time</div>
         </div>
         <div
-          className="flex items-center gap-2 rounded-lg border px-3 py-1.5"
-          style={{ color: SAFETY_COLORS[safety], borderColor: `${SAFETY_COLORS[safety]}44`, background: `${SAFETY_COLORS[safety]}15` }}
+          className="flex items-center gap-2 rounded-md border px-2.5 py-1"
+          style={{ color: SAFETY_COLORS[safety], borderColor: `${SAFETY_COLORS[safety]}40`, background: `${SAFETY_COLORS[safety]}12` }}
         >
-          <span className="h-2 w-2 rounded-full animate-pulse-slow" style={{ background: SAFETY_COLORS[safety] }} />
-          <span className="text-xs font-bold uppercase tracking-widest">{SAFETY_LEVELS[safety]}</span>
+          <span className="h-1.5 w-1.5 rounded-full" style={{ background: SAFETY_COLORS[safety] }} />
+          <span className="text-[11px] font-semibold uppercase tracking-widest">{SAFETY_LEVELS[safety]}</span>
         </div>
       </div>
     </header>
@@ -67,5 +69,5 @@ export function Header() {
 function useSimFrame() {
   const sim = useSim();
   const name = sim.scenarios.find((s) => s.id === (sim.frame?.scenarioId ?? sim.lastRun?.scenarioId))?.name;
-  return { frame: sim.frame, wsConnected: sim.wsConnected, scenario: name };
+  return { frame: sim.frame, wsConnected: sim.wsConnected, scenario: name, liveUiSpeedKmh: sim.liveUiSpeedKmh };
 }

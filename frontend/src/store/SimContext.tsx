@@ -14,12 +14,14 @@ export interface SimContextValue {
   recordedFrames: SimulationFrame[];
   /** Null = live; number = index in recordedFrames. */
   replayIndex: number | null;
-  setReplayIndex: (idx: number | null) => void;
+  setReplayIndex: React.Dispatch<React.SetStateAction<number | null>>;
   scenarios: Scenario[];
   metrics: MetricsBundle | null;
   lastRun: SimRunSummary | null;
   history: SimRunSummary[];
   wsConnected: boolean;
+  liveUiSpeedKmh: number | null;
+  setLiveUiSpeedKmh: (kmh: number | null) => void;
   command: (action: string, extra?: Record<string, unknown>) => Promise<void>;
   refreshHistory: () => Promise<void>;
 }
@@ -35,6 +37,7 @@ export function SimProvider({ children }: { children: React.ReactNode }) {
   const [lastRun, setLastRun] = useState<SimRunSummary | null>(null);
   const [history, setHistory] = useState<SimRunSummary[]>([]);
   const [wsConnected, setWsConnected] = useState(false);
+  const [liveUiSpeedKmh, setLiveUiSpeedKmh] = useState<number | null>(null);
   const frameRef = useRef<SimulationFrame | null>(null);
   const lastClockRef = useRef<number>(-1);
 
@@ -63,6 +66,12 @@ export function SimProvider({ children }: { children: React.ReactNode }) {
       lastClockRef.current = f.clock;
     } else if (f.clock === 0) {
       lastClockRef.current = 0;
+    } else if ((f.status === 'completed' || f.status === 'stopped') && f.clock > lastClockRef.current) {
+      setRecordedFrames((prev) => {
+        const next = prev.length >= MAX_RECORDED_FRAMES ? prev.slice(prev.length - MAX_RECORDED_FRAMES + 1) : prev;
+        return [...next, f];
+      });
+      lastClockRef.current = f.clock;
     }
   }, []);
 
@@ -140,6 +149,8 @@ export function SimProvider({ children }: { children: React.ReactNode }) {
     lastRun,
     history,
     wsConnected,
+    liveUiSpeedKmh,
+    setLiveUiSpeedKmh,
     command,
     refreshHistory,
   };

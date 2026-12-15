@@ -101,16 +101,23 @@ export class ActorEngine {
   }
 
   private add(def: ActorDef) {
+    // Enforce strict initial spawn clearance around ego start (0, EGO_START_Y)
+    const start = { ...def.start };
+    const halfW = def.dims.width / 2 + 2.6;
+    if (Math.abs(start.x) < halfW && start.y > EGO_START_Y - 8 && start.y < EGO_START_Y + 20) {
+      start.y = EGO_START_Y + 20 + random() * 14;
+    }
     this.actors.push({
       ...def,
-      position: { ...def.start },
+      start,
+      position: { ...start },
       heading: deg2rad(def.headingDeg),
       velocity: def.speed,
       velocityVec: { x: Math.cos(deg2rad(def.headingDeg)) * def.speed, y: Math.sin(deg2rad(def.headingDeg)) * def.speed },
       acceleration: 0,
       behaviorTimer: randBetween(1.5, 4),
       phase: random() * Math.PI * 2,
-      baseX: def.start.x,
+      baseX: start.x,
       prevV: def.speed,
     });
   }
@@ -222,7 +229,7 @@ export class ActorEngine {
       this.add({
         id: nextId(),
         cls: 'pedestrian',
-        start: { x: randBetween(-corridorHalf, corridorHalf), y: randBetween(EGO_START_Y + 4, EGO_START_Y + 55) },
+        start: { x: randBetween(-corridorHalf, corridorHalf), y: randBetween(EGO_START_Y + 20, EGO_START_Y + 58) },
         headingDeg: random() > 0.5 ? 90 : 270,
         speed: CLASS_SPEEDS.pedestrian.cruise * randBetween(0.7, 1.4),
         maxSpeed: CLASS_SPEEDS.pedestrian.max,
@@ -238,7 +245,7 @@ export class ActorEngine {
     for (let i = 0; i < rickshawCount; i++) {
       const rickshawY = scenarioId === 'village_road'
         ? randBetween(EGO_START_Y + 40, EGO_START_Y + 58)
-        : randBetween(EGO_START_Y + 12, EGO_START_Y + 48);
+        : randBetween(EGO_START_Y + 22, EGO_START_Y + 52);
       spawnVehicle('auto_rickshaw', 90, randBetween(-3, 3), rickshawY, 'weave', { predictability: 0.3 });
     }
 
@@ -320,7 +327,7 @@ export class ActorEngine {
           id: nextId(),
           cls: 'pedestrian',
           // enter from road edges so they cross INTO the corridor
-          start: { x: side * randBetween(6.5, 12), y: randBetween(EGO_START_Y + 8, EGO_START_Y + 55) },
+          start: { x: side * randBetween(6.5, 12), y: randBetween(EGO_START_Y + 20, EGO_START_Y + 55) },
           headingDeg: side > 0 ? 270 : 90,
           speed: CLASS_SPEEDS.pedestrian.cruise * randBetween(0.6, 1.5),
           maxSpeed: CLASS_SPEEDS.pedestrian.max,
@@ -376,7 +383,12 @@ export class ActorEngine {
   }
 
   /** Advance all dynamic actors by dt seconds. */
-  step(dt: number, params: ScenarioParams, world: World, egoPos: Vec2) {
+  step(
+    dt: number,
+    params: ScenarioParams,
+    world: World,
+    ego: { position: Vec2; velocity: number; dimensions: { length: number; width: number } },
+  ) {
     const m = params.vehicleSpeed;
     const roadStart = world.waypoints[0].y;
     const roadEnd = world.waypoints[world.waypoints.length - 1].y;
@@ -388,10 +400,103 @@ export class ActorEngine {
         continue;
       }
       a.behaviorTimer -= dt;
-      this.stepActor(a, dt, m, world);
-      this.mutualAvoid(a, egoPos);
+      const prevPos = { x: a.position.x, y: a.position.y };
+      const speedCap = this.computeYieldSpeedCap(a, ego, dt, world);
+      this.stepActor(a, dt, m, world, speedCap);
+      this.preventOverlapWithEgo(a, prevPos, ego);
+      this.mutualAvoid(a, ego.position);
     }
-    this.wrapActors(world, roadStart, roadEnd);
+    this.wrapActors(world, roadStart, roadEnd, ego.position);
+  }
+
+  /**
+   * Reactive yielding & braking: every moving NPC checks for the ego vehicle
+   * (and other static/slow obstacles) ahead in its corridor and decelerates,
+   * stops, or steers slightly around a slowed/stopped ego instead of crashing into it.
+   */
+  private computeYieldSpeedCap(
+    a: ActorRuntime,
+    ego: { position: Vec2; velocity: number; dimensions: { length: number; width: number } },
+    dt: number,
+    world: World,
+  ): number {
+    const dirX = Math.cos(a.heading);
+    const dirY = Math.sin(a.heading);
+    const relX = ego.position.x - a.position.x;
+    const relY = ego.position.y - a.position.y;
+    const aheadDist = relX * dirX + relY * dirY;
+    const latDist = Math.abs(-relX * dirY + relY * dirX);
+
+    const corridorHalfW = (a.dims.width + ego.dimensions.width) * 0.5 + 0.85;
+    const minStopDist = (a.dims.length + ego.dimensions.length) * 0.5 + 2.0;
+    const safeHeadway = minStopDist + Math.max(4.0, Math.abs(a.velocity) * 1.15);
+
+    let speedCap = Infinity;
+
+    if (aheadDist > 0 && aheadDist < safeHeadway && latDist < corridorHalfW) {
+      const bumperDist = aheadDist - (a.dims.length + ego.dimensions.length) * 0.5;
+      const egoStoppedOrSlow = ego.velocity <= 0.5 || a.velocity > ego.velocity + 0.3 || bumperDist < 4.0;
+      if (egoStoppedOrSlow) {
+        if (aheadDist <= minStopDist) {
+          speedCap = 0;
+          a.velocity = Math.max(0, a.velocity - 14 * dt);
+          if (aheadDist <= minStopDist - 0.3) a.velocity = 0;
+        } else {
+          const headwayRatio = (aheadDist - minStopDist) / (safeHeadway - minStopDist);
+          speedCap = Math.max(0, Math.min(Math.max(0.5, ego.velocity + 0.2), a.maxSpeed * headwayRatio));
+        }
+
+        // Nudge toward own road edge to maintain lateral separation
+        if (a.cls !== 'pedestrian' && a.cls !== 'cattle' && a.behavior !== 'crossing') {
+          const steerSide = a.position.x >= ego.position.x ? 1 : -1;
+          const maxShift = Math.max(1.5, world.corridorHalfWidth - a.dims.width * 0.5 - 0.3);
+          const targetX = clamp(ego.position.x + steerSide * (corridorHalfW + 0.8), -maxShift, maxShift);
+          if (Math.abs(targetX - ego.position.x) >= corridorHalfW) {
+            a.baseX += (targetX - a.baseX) * Math.min(1, dt * 3.0);
+          }
+        }
+      }
+    }
+
+    // Also check leading NPC actors in the same direction (avoid head-on oncoming deadlocks)
+    for (const other of this.actors) {
+      if (other === a || other.cls === 'pothole') continue;
+      const sameDir = dirX * Math.cos(other.heading) + dirY * Math.sin(other.heading);
+      if (sameDir < 0.2 && other.behavior !== 'static') continue;
+      const ox = other.position.x - a.position.x;
+      const oy = other.position.y - a.position.y;
+      const oAhead = ox * dirX + oy * dirY;
+      const oLat = Math.abs(-ox * dirY + oy * dirX);
+      const oCorridor = (a.dims.width + other.dims.width) * 0.5 + 0.4;
+      const oMinStop = (a.dims.length + other.dims.length) * 0.5 + 1.4;
+      if (oAhead > 0 && oAhead < oMinStop + 4.0 && oLat < oCorridor) {
+        const cap = oAhead <= oMinStop ? 0 : Math.max(0, (oAhead - oMinStop) * 0.9 + Math.max(0, other.velocity));
+        if (cap < speedCap) speedCap = cap;
+      }
+    }
+
+    return speedCap;
+  }
+
+  /** Clamp NPC movement if it would step into ego's collision envelope. */
+  private preventOverlapWithEgo(
+    a: ActorRuntime,
+    prevPos: Vec2,
+    ego: { position: Vec2; velocity: number; dimensions: { length: number; width: number } },
+  ) {
+    const dx = Math.abs(a.position.x - ego.position.x);
+    const dy = Math.abs(a.position.y - ego.position.y);
+    const minX = (a.dims.width + ego.dimensions.width) * 0.5 * 0.85;
+    const minY = (a.dims.length + ego.dimensions.length) * 0.5 * 0.85;
+    if (dx < minX && dy < minY) {
+      // Revert longitudinal step and stop if ego is stationary/slow
+      if (ego.velocity <= 0.5) {
+        a.position.x = prevPos.x;
+        a.position.y = prevPos.y;
+        a.velocity = 0;
+        a.velocityVec = { x: 0, y: 0 };
+      }
+    }
   }
 
   /** Side-step if an aggressive/lateral-moving vehicle sits atop the ego (never teleport cattle/pedestrians). */
@@ -411,11 +516,15 @@ export class ActorEngine {
     }
   }
 
-  private stepActor(a: ActorRuntime, dt: number, m: number, world: World) {
-    const desired = a.maxSpeed * randBetween(0.85, 1.0) * m;
-    const swayAmp = a.behavior === 'weave' ? randBetween(1.2, 2.4) : 0.7;
+  private stepActor(a: ActorRuntime, dt: number, m: number, world: World, speedCap = Infinity) {
+    const desired = Math.min(speedCap, a.maxSpeed * randBetween(0.85, 1.0) * m);
+    const swayAmp = speedCap <= 0.2 ? 0 : a.behavior === 'weave' ? randBetween(1.2, 2.4) : 0.7;
     const swayFreq = a.behavior === 'weave' ? randBetween(0.8, 1.6) : 0.5;
-    a.phase += dt * swayFreq;
+    if (speedCap > 0.2) a.phase += dt * swayFreq;
+
+    if (speedCap === 0) {
+      a.velocity = Math.max(0, a.velocity - 14 * dt);
+    }
 
     switch (a.behavior) {
       case 'follow_road':
@@ -447,31 +556,36 @@ export class ActorEngine {
       }
       case 'cut_in': {
         // Bob rapidly between lanes while closing on ego speed
-        a.velocity = approach(a.velocity, a.maxSpeed * 0.9 * m, dt * 1.5);
+        a.velocity = approach(a.velocity, Math.min(speedCap, a.maxSpeed * 0.9 * m), dt * 1.5);
         a.position.y += a.velocity * dt;
-        a.position.x = 3.5 * Math.sin(a.phase * 1.2);
-        a.heading = deg2rad(90 - 24 * Math.cos(a.phase * 1.2));
+        if (speedCap > 0.5) {
+          a.position.x = 3.5 * Math.sin(a.phase * 1.2);
+          a.heading = deg2rad(90 - 24 * Math.cos(a.phase * 1.2));
+        }
         break;
       }
       case 'merging': {
-        a.velocity = approach(a.velocity, a.maxSpeed * 0.9 * m, dt);
+        a.velocity = approach(a.velocity, Math.min(speedCap, a.maxSpeed * 0.9 * m), dt);
         a.position.y += a.velocity * dt;
         a.position.x = -14 + (a.position.y - world.waypoints[0].y) * 0.12;
         a.heading = deg2rad(90 - 15);
         break;
       }
       case 'weave': {
-        a.velocity = approach(a.velocity, desired * 0.75, dt);
+        a.velocity = approach(a.velocity, Math.min(speedCap, desired * 0.75), dt);
         a.position.y += a.velocity * dt;
-        a.position.x = Math.sin(a.phase) * swayAmp;
-        a.heading = deg2rad(90 - 22 * Math.sin(a.phase));
+        if (speedCap > 0.5) {
+          a.position.x = Math.sin(a.phase) * swayAmp;
+          a.heading = deg2rad(90 - 22 * Math.sin(a.phase));
+        }
         break;
       }
       case 'sudden_stop': {
         a.velocity = Math.max(0, a.velocity - 9 * dt);
         a.position.y += a.velocity * dt;
         if (a.behaviorTimer <= 0 && a.velocity < 0.05) {
-          // resume very slowly (already stopped)
+          a.behavior = 'follow_road';
+          a.velocity = Math.min(speedCap, 1.5);
         }
         break;
       }
@@ -491,7 +605,7 @@ export class ActorEngine {
     a.position.y += a.velocity * dt;
   }
 
-  private wrapActors(world: World, roadStart: number, roadEnd: number) {
+  private wrapActors(world: World, roadStart: number, roadEnd: number, egoPos: Vec2) {
     const maxY = roadEnd + 6;
     const minY = roadStart - 8;
     const halfX = world.corridorHalfWidth + 10;
@@ -499,8 +613,10 @@ export class ActorEngine {
       if (a.behavior === 'static') continue;
       if (a.behavior === 'crossing') {
         if (a.position.x > halfX + 6 || a.position.x < -halfX - 6) {
-          // re-enter from opposite side, ahead but not too close
-          a.position = { x: (a.position.x > 0 ? -1 : 1) * randBetween(3, 10), y: randBetween(EGO_START_Y + 22, EGO_START_Y + 55) };
+          // re-enter from opposite side, ahead of ego with safe buffer
+          const minAhead = Math.min(roadEnd - 4, egoPos.y + 20);
+          const maxAhead = Math.min(roadEnd + 4, Math.max(minAhead + 10, egoPos.y + 45));
+          a.position = { x: (a.position.x > 0 ? -1 : 1) * randBetween(3.5, 10), y: randBetween(minAhead, maxAhead) };
           a.heading = deg2rad(a.position.x > 0 ? 180 : 0);
         }
         continue;

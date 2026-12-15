@@ -16,14 +16,30 @@ export function EventLog({ limit = 40, height = 260 }: { limit?: number; height?
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (frame?.events?.length) {
+    if (!frame) return;
+    if (frame.epoch === 0 && frame.clock === 0) {
+      // Fresh reset/scenario load: replace with deduplicated initial events
+      const seen = new Set<string>();
+      const uniq = (frame.events ?? []).filter((e) => {
+        const k = `${(e.time ?? 0).toFixed(1)}|${e.level}|${e.message}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+      setEvents(uniq.slice(0, limit + 20));
+      return;
+    }
+    if (frame.events?.length) {
       setEvents((prev) => {
         const merged = [...frame.events, ...prev];
-        const seen = new Set<string>();
+        const seenIds = new Set<string>();
+        const seenMsg = new Set<string>();
         const uniq = merged.filter((e) => {
-          const k = `${e.id}`;
-          if (seen.has(k)) return false;
-          seen.add(k);
+          const idKey = `${e.id}`;
+          const msgKey = `${(e.time ?? 0).toFixed(1)}|${e.level}|${e.message}`;
+          if (seenIds.has(idKey) || seenMsg.has(msgKey)) return false;
+          seenIds.add(idKey);
+          seenMsg.add(msgKey);
           return true;
         });
         return uniq.slice(0, limit + 20);

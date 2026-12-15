@@ -1,4 +1,11 @@
-import type { BenchmarkReport, MetricsBundle, Scenario, SimRunSummary, SimulationControlCommand } from '@adaptive-av/shared';
+import type { BenchmarkReport, MetricSeries, Scenario, SimRunSummary, SimulationControlCommand } from '@adaptive-av/shared';
+
+export interface SavedMetricRow {
+  run_id: string;
+  metric: string;
+  value: number;
+  series: MetricSeries[];
+}
 
 const BASE = '/api';
 
@@ -21,7 +28,7 @@ export const api = {
     req<{ ok: boolean }>('/sim/command', { method: 'POST', body: JSON.stringify(command) }),
   getState: () => req<{ frame: unknown }>('/sim/state'),
   getHealth: () => req<{ status: string }>('/sim/health'),
-  getMetrics: (runId: string) => req<{ metrics: MetricsBundle }>(`/results/${runId}`),
+  getMetrics: (runId: string) => req<{ runId: string; metrics: SavedMetricRow[] }>(`/results/${runId}`),
   getBenchmark: () => req<{ report: BenchmarkReport | null }>('/benchmark'),
   runBenchmark: (opts?: { seeds?: number[]; scenarioIds?: string[]; maxSimSeconds?: number }) =>
     req<{ report: BenchmarkReport }>('/benchmark', { method: 'POST', body: JSON.stringify(opts ?? {}) }),

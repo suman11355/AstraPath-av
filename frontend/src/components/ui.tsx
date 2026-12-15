@@ -4,8 +4,8 @@ export function Card({ children, className = '', title, right, bodyPad = true }:
   return (
     <div className={`panel ${className}`}>
       {(title || right) && (
-        <div className="flex items-center justify-between border-b border-stroke bg-panel-2/50 px-4 py-3 rounded-t-xl">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-txt-dim">{title}</h3>
+        <div className="flex items-center justify-between border-b border-stroke bg-panel-2/40 px-4 py-2.5 rounded-t-lg">
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-txt-dim">{title}</h3>
           {right}
         </div>
       )}
@@ -14,16 +14,18 @@ export function Card({ children, className = '', title, right, bodyPad = true }:
   );
 }
 
-export function StatPill({ label, value, unit, color = '#2563eb', sub, pulse }: { label: string; value: React.ReactNode; unit?: string; color?: string; sub?: string; pulse?: boolean }) {
+export function StatPill({ label, value, unit, color = '#2563eb', sub }: { label: string; value: React.ReactNode; unit?: string; color?: string; sub?: string; pulse?: boolean }) {
   return (
-    <div className="panel group relative overflow-hidden p-3.5 hover:shadow-card-md transition-shadow">
-      <div className="absolute inset-x-0 top-0 h-0.5" style={{ background: color }} />
-      <div className="text-[10px] uppercase tracking-[0.12em] text-muted font-medium">{label}</div>
-      <div className="mt-1 flex items-baseline gap-1">
-        <span className={`font-mono text-2xl font-bold ${pulse ? 'animate-pulse-slow' : ''}`} style={{ color }}>
+    <div className="panel relative overflow-hidden px-3.5 py-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] font-medium uppercase tracking-[0.11em] text-muted">{label}</span>
+        <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
+      </div>
+      <div className="mt-1.5 flex items-baseline gap-1.5">
+        <span className="font-mono text-2xl font-semibold tracking-tight text-txt-main">
           {value}
         </span>
-        {unit && <span className="font-mono text-xs text-muted">{unit}</span>}
+        {unit && <span className="font-mono text-[11px] text-muted">{unit}</span>}
       </div>
       {sub && <div className="mt-0.5 text-[11px] text-txt-dim">{sub}</div>}
     </div>

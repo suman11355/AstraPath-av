@@ -38,6 +38,25 @@ export type DrivingState =
   | 'RESUMING'
   | 'COMPLETE';
 
+export type DecisionPriorityState =
+  | 'EmergencyBrake'
+  | 'PotholeStop'
+  | 'PotholeBypass'
+  | 'Stop'
+  | 'Yield'
+  | 'Creep'
+  | 'Overtake'
+  | 'Cruise';
+
+export interface ActiveHazard {
+  trackId: string;
+  classification: ObjectClass;
+  distance: number;
+  action: 'emergency_brake' | 'pothole_stop' | 'pothole_bypass' | 'yield';
+  trajectoryLabel: string;
+  vehicleAction: string;
+}
+
 export type ModuleName =
   | 'perception'
   | 'sensor_fusion'
@@ -267,10 +286,15 @@ export interface SimulationFrame {
   actors: ActorState[];
   sensors: Record<SensorId, SensorStatus>;
   fused: TrackedObject[];
+  tracks?: TrackedObject[];
   predictions: Prediction[];
   risks: RiskAssessment[];
   safetyState: SafetyState;
   drivingState: DrivingState;
+  decisionPriority: DecisionPriorityState;
+  emergencyBrakeActive: boolean;
+  activeHazard: ActiveHazard | null;
+  replanningLatencyMs: number;
   currentTrajectory: PlannedTrajectory;
   candidates: CandidateTrajectory[];
   selectedTrajectoryId: string;

@@ -52,15 +52,19 @@ export function trackObjects(
         history,
       });
     } else {
-      // Persist briefly even when not observed (occlusion tolerance)
-      const velDecayed = { x: prev.velocity.x * 0.95, y: prev.velocity.y * 0.95 };
-      next.push({
-        ...prev,
-        position: { x: prev.position.x + velDecayed.x * 0.1, y: prev.position.y + velDecayed.y * 0.1 },
-        velocity: velDecayed,
-        age: prev.age + 1,
-        confidence: Math.max(0.1, prev.confidence - 0.05),
-      });
+      // Persist briefly for occlusion tolerance (~0.5s), then prune stale ghost tracks
+      const nextConf = prev.confidence - 0.12;
+      if (nextConf > 0.18) {
+        const velDecayed = { x: prev.velocity.x * 0.95, y: prev.velocity.y * 0.95 };
+        next.push({
+          ...prev,
+          position: { x: prev.position.x + velDecayed.x * 0.1, y: prev.position.y + velDecayed.y * 0.1 },
+          velocity: velDecayed,
+          speed: Math.hypot(velDecayed.x, velDecayed.y),
+          age: prev.age + 1,
+          confidence: nextConf,
+        });
+      }
     }
   }
 

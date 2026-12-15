@@ -1,1 +1,0 @@
-{"run":{"id":"run_1789583656493_4263","scenario_id":"unsignalized_intersection","scenario_name":"Unsignalized Intersection","started_at":1789583656493,"completed_at":1789583674841,"duration_ms":18348,"outcome":"collided","collision_count":1,"min_ttc":1.1391250738409668,"safety_score":40,"completed":false},"metrics":[],"events":[]}

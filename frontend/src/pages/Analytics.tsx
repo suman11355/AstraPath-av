@@ -1,8 +1,10 @@
+import { useEffect, useState } from 'react';
 import { useSim } from '../store/SimContext';
+import { api, type SavedMetricRow } from '../api';
 import { Card, StatPill, Badge } from '../components/ui';
 import { LineChart, EmptyChart, BarChart } from '../components/charts';
-import { formatKmh, formatTtc, fmt } from '../lib/ui';
-import type { SimRunSummary } from '@adaptive-av/shared';
+import { formatTtc, fmt } from '../lib/ui';
+import type { MetricSeries, SimRunSummary } from '@adaptive-av/shared';
 
 const OUTCOME_COLOR: Record<string, string> = {
   completed: '#10b981',
@@ -11,19 +13,89 @@ const OUTCOME_COLOR: Record<string, string> = {
   in_progress: '#2563eb',
 };
 
-export function AnalyticsPage() {
-  const { history, metrics, lastRun, refreshHistory } = useSim();
-  const s = metrics?.series;
+const SHORT_SCENARIO: Record<string, string> = {
+  village_road: 'Village',
+  unsignalized_intersection: 'Intersection',
+  highway_merging: 'Highway',
+  dense_market: 'Market',
+  cattle_crossing: 'Cattle',
+};
 
-  const latest = lastRun ?? history[0];
+function formatRunLabel(r: SimRunSummary): string {
+  const parts = r.id.replace(/^run_/, '').split('_');
+  const ts = parts[0] ?? '';
+  const suffix = parts[1] ?? ts.slice(-4);
+  const timeStr = r.startedAt
+    ? new Date(r.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : '';
+  return `#${ts.slice(-4)}-${suffix}${timeStr ? ` · ${timeStr}` : ''}`;
+}
+
+export function AnalyticsPage() {
+  const { history, metrics, lastRun, refreshHistory, frame } = useSim();
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [savedRows, setSavedRows] = useState<SavedMetricRow[]>([]);
+
+  // Auto-select latest run when idle (no live metrics)
+  useEffect(() => {
+    if (!selectedRunId && history.length > 0) {
+      setSelectedRunId(history[0].id);
+    }
+  }, [history, selectedRunId]);
+
+  useEffect(() => {
+    if (!selectedRunId) return;
+    let cancelled = false;
+    void api.getMetrics(selectedRunId).then((res) => {
+      if (!cancelled) setSavedRows(res.metrics ?? []);
+    }).catch(() => {
+      if (!cancelled) setSavedRows([]);
+    });
+    return () => { cancelled = true; };
+  }, [selectedRunId]);
+
+  const isLive = Boolean(frame?.running && metrics);
+  const selectedRun = history.find((r) => r.id === selectedRunId) ?? lastRun ?? history[0];
+  const latest = selectedRun;
+
+  const savedSeriesMap = new Map<string, MetricSeries[]>();
+  const savedValueMap = new Map<string, number>();
+  for (const row of savedRows) {
+    if (Array.isArray(row.series)) savedSeriesMap.set(row.metric, row.series);
+    if (typeof row.value === 'number') savedValueMap.set(row.metric, row.value);
+  }
+
+  const s = isLive
+    ? metrics?.series
+    : savedRows.length > 0
+      ? {
+          speed: savedSeriesMap.get('speed') ?? [],
+          steering: savedSeriesMap.get('steering') ?? [],
+          ttc: savedSeriesMap.get('minTTC') ?? [],
+          clearance: savedSeriesMap.get('clearance') ?? [],
+          planningLatency: savedSeriesMap.get('planningLatency') ?? [],
+          trajectoryCost: savedSeriesMap.get('trajectoryCost') ?? [],
+        }
+      : metrics?.series;
+
+  const displaySafety = isLive ? metrics!.safetyScore : selectedRun?.safetyScore;
+  const displayReplans = isLive ? metrics!.replanCount : savedValueMap.get('trajectoryCost');
+  const displayCollisions = isLive ? metrics!.collisions : selectedRun?.collisionCount;
+  const displayMinTtc = isLive ? metrics!.minTTC : selectedRun?.minTTC;
+  const displayDuration = isLive
+    ? metrics!.completionTime
+    : selectedRun
+      ? (selectedRun.simSeconds ?? selectedRun.durationMs / 1000)
+      : undefined;
+  const displayPlanMs = isLive ? metrics!.planningTime : savedValueMap.get('planningLatency');
 
   const kpi = [
-    { label: 'Safety score', value: metrics ? fmt(metrics.safetyScore, 1) : '—', unit: '/100', color: '#10b981' },
-    { label: 'Replans', value: metrics?.replanCount ?? '—', color: '#7c3aed' },
-    { label: 'Collisions', value: metrics?.collisions ?? '—', color: '#ef4444' },
-    { label: 'Min TTC', value: metrics ? formatTtc(metrics.minTTC ?? Infinity) : '—', color: '#d97706' },
-    { label: 'Completion time', value: metrics ? fmt(metrics.completionTime, 1) : '—', unit: 's', color: '#2563eb' },
-    { label: 'Path deviation', value: metrics ? fmt(metrics.pathDeviation, 2) : '—', unit: 'm', color: '#0284c7' },
+    { label: 'Safety score', value: displaySafety !== undefined ? fmt(displaySafety, 1) : '—', unit: '/100', color: '#10b981' },
+    { label: 'Replans', value: displayReplans !== undefined ? fmt(displayReplans, 0) : '—', color: '#7c3aed' },
+    { label: 'Collisions', value: displayCollisions ?? '—', color: '#ef4444' },
+    { label: 'Min TTC', value: displayMinTtc !== undefined ? formatTtc(displayMinTtc ?? Infinity) : '—', color: '#d97706' },
+    { label: 'Completion time', value: displayDuration !== undefined ? fmt(displayDuration, 1) : '—', unit: 's', color: '#2563eb' },
+    { label: isLive ? 'Path deviation' : 'Plan latency', value: isLive ? fmt(metrics!.pathDeviation, 2) : displayPlanMs !== undefined ? fmt(displayPlanMs, 2) : '—', unit: isLive ? 'm' : 'ms', color: '#0284c7' },
   ];
 
   const exportTelemetry = () => {
@@ -79,17 +151,27 @@ export function AnalyticsPage() {
             </tr>
           </thead>
           <tbody>
-            {history.slice(0, 15).map((r) => (
-              <tr key={r.id} className="border-b border-stroke/40 last:border-0">
-                <td className="p-2 font-mono text-blue-600 font-semibold">{r.id.slice(0, 8)}</td>
-                <td className="p-2 text-txt-main">{r.scenarioName}</td>
-                <td className="p-2 font-mono">{(r.durationMs / 1000).toFixed(1)}s</td>
-                <td className="p-2 font-mono" style={{ color: r.collisionCount ? '#ef4444' : '#64748b' }}>{r.collisionCount}</td>
-                <td className="p-2 font-mono">{formatTtc(r.minTTC ?? Infinity)}</td>
-                <td className="p-2 font-mono text-emerald-600 font-semibold">{fmt(r.safetyScore, 1)}</td>
-                <td className="p-2"><Badge color={OUTCOME_COLOR[r.outcome]} dot>{r.outcome.replace('_', ' ')}</Badge></td>
-              </tr>
-            ))}
+            {history.slice(0, 15).map((r) => {
+              const active = r.id === selectedRun?.id;
+              const outcome = r.outcome ?? 'in_progress';
+              return (
+                <tr
+                  key={r.id}
+                  onClick={() => setSelectedRunId(r.id)}
+                  className={`cursor-pointer border-b border-stroke/40 last:border-0 transition-colors ${
+                    active ? 'bg-neon/10' : 'hover:bg-panel-2/60'
+                  }`}
+                >
+                  <td className="p-2 font-mono text-xs font-semibold text-neon">{formatRunLabel(r)}</td>
+                  <td className="p-2 text-txt-main">{r.scenarioName ?? r.scenarioId ?? '—'}</td>
+                  <td className="p-2 font-mono">{((r.durationMs ?? 0) / 1000).toFixed(1)}s</td>
+                  <td className="p-2 font-mono" style={{ color: r.collisionCount ? '#ef4444' : '#64748b' }}>{r.collisionCount ?? 0}</td>
+                  <td className="p-2 font-mono">{formatTtc(r.minTTC ?? Infinity)}</td>
+                  <td className="p-2 font-mono text-emerald-600 font-semibold">{fmt(r.safetyScore ?? 0, 1)}</td>
+                  <td className="p-2"><Badge color={OUTCOME_COLOR[outcome] ?? '#64748b'} dot>{outcome.replace(/_/g, ' ')}</Badge></td>
+                </tr>
+              );
+            })}
             {history.length === 0 && <tr><td colSpan={7} className="p-4 text-sm text-muted">No recorded runs yet — complete a simulation to populate analytics.</td></tr>}
           </tbody>
         </table>
@@ -178,7 +260,7 @@ export function AnalyticsPage() {
                 const group = history.filter((r) => r.scenarioId === sid);
                 const meanScore = group.reduce((a, r) => a + r.safetyScore, 0) / group.length;
                 return {
-                  label: sid.replace(/_/g, ' ').slice(0, 12),
+                  label: SHORT_SCENARIO[sid] ?? sid.replace(/_/g, ' '),
                   value: Math.round(meanScore),
                   color: meanScore >= 80 ? '#10b981' : meanScore >= 60 ? '#f59e0b' : '#ef4444',
                 };

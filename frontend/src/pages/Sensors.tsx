@@ -14,7 +14,7 @@ export function SensorsPage() {
   const sensors = frame?.sensors;
 
   const sensorIds: SensorId[] = ['camera', 'lidar', 'radar'];
-  const fused = frame?.fused ?? [];
+  const fused = (frame?.fused?.length ? frame.fused : frame?.tracks) ?? [];
   const fusedConfidence = avgConfidence(fused);
 
   // quadrant summary for detections
@@ -50,8 +50,8 @@ export function SensorsPage() {
           const online = st?.online;
           const healthy = st?.healthy;
           return (
-            <Card key={id} title={`${meta.label} · ${meta.desc}`} right={<Badge color={healthy === false ? '#ff4d6d' : online ? '#00ffa3' : '#ffb020'} dot>{healthy === false ? 'fault' : online ? 'online' : 'offline'}</Badge>}>
-              <div className="grid grid-cols-2 gap-2 text-sm">
+            <Card key={id} title={`${meta.label} · ${meta.desc}`} right={<Badge color={healthy === false ? '#ef4444' : online ? '#10b981' : '#d97706'} dot>{healthy === false ? 'fault' : online ? 'online' : 'offline'}</Badge>}>
+              <div className="grid grid-cols-2 gap-2 text-sm text-txt-main">
                 <div>
                   <div className="text-[10px] uppercase text-muted">Detections</div>
                   <div className="font-mono text-xl font-bold" style={{ color: meta.color }}>{n}</div>
@@ -95,17 +95,17 @@ export function SensorsPage() {
             </thead>
             <tbody>
               {sensorIds.flatMap((sid) => (sensors?.[sid]?.detections ?? []).slice(0, 6).map((d) => (
-                <tr key={d.id} className="border-b border-stroke/40 last:border-0">
+                <tr key={d.id} className="border-b border-stroke/40 last:border-0 text-txt-main">
                   <td className="p-2"><Badge color={SENSOR_META[sid].color} className="!text-[9px]">{sid}</Badge></td>
-                  <td className="p-2">
+                  <td className="p-2 text-txt-main">
                     <span className="flex items-center gap-1.5">
                       <span className="h-1.5 w-1.5 rounded-full" style={{ background: CLASS_COLORS[d.class] }} />
                       {CLASS_LABELS[d.class as ObjectClass] ?? d.class}
                     </span>
                   </td>
-                  <td className="p-2 font-mono">{fmt(d.distance, 1)}m</td>
-                  <td className="p-2 font-mono" style={{ color: d.relativeSpeed < 0 ? '#ff4d6d' : '#00ffa3' }}>{fmt(d.relativeSpeed, 1)} m/s</td>
-                  <td className="p-2 font-mono">{fmt(d.confidence * 100, 0)}%</td>
+                  <td className="p-2 font-mono text-txt-main">{fmt(d.distance, 1)}m</td>
+                  <td className="p-2 font-mono font-semibold" style={{ color: d.relativeSpeed < 0 ? '#ef4444' : '#10b981' }}>{fmt(d.relativeSpeed, 1)} m/s</td>
+                  <td className="p-2 font-mono text-txt-main">{fmt(d.confidence * 100, 0)}%</td>
                 </tr>
               )))}
             </tbody>
@@ -145,10 +145,10 @@ export function SensorsPage() {
             </div>
           </Card>
           <Card title="Fusion integrity">
-            <div className="space-y-2 text-sm">
-              <Line label="Frame continuity" value={frame ? 100 : 0} color="#00ffa3" />
-              <Line label="Track association rate" value={frame ? Math.min(100, fused.length * 18) : 0} color="#00e5ff" />
-              <Line label="Point cloud health" value={sensors?.lidar?.points?.length ? 100 : 25} color="#00ffa3" />
+            <div className="space-y-2 text-sm text-txt-main">
+              <Line label="Frame continuity" value={frame ? 100 : 0} color="#10b981" />
+              <Line label="Track association rate" value={frame ? Math.min(100, fused.length * 18) : 0} color="#0284c7" />
+              <Line label="Point cloud health" value={sensors?.lidar?.points?.length ? 100 : 25} color="#10b981" />
             </div>
           </Card>
         </div>

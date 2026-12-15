@@ -63,7 +63,7 @@ export function buildWorld(scenarioKind: ScenarioKind, params: ScenarioParams): 
       const lanes: RoadLane[] = [
         { id: 'village-main', name: 'Village Road', kind: 'village', centerline: waypoints, edges: edgesFor(waypoints, laneHalf) },
       ];
-      return { lanes, zones: [], corridorHalfWidth: laneHalf, laneHalfWidth: laneHalf, bounds: { x: 50, y: 100 }, waypoints };
+      return { lanes, zones: [], corridorHalfWidth: laneHalf, laneHalfWidth: laneHalf, bounds: { x: 50, y: 70 }, waypoints };
     }
     case 'unsignalized_intersection': {
       const vertical = verticalLine(0, -35, 55, 50).map((p) => ({ x: p.x + Math.sin(p.y * 0.08) * 0.8, y: p.y }));
@@ -80,7 +80,7 @@ export function buildWorld(scenarioKind: ScenarioKind, params: ScenarioParams): 
         { id: 'z-int-warn', kind: 'warning', center: { x: 0, y: 6 }, radius: 9, label: 'Intersection conflict zone' },
       ];
       const waypoints = verticalLine(0, -35, 55, 60);
-      return { lanes, zones, corridorHalfWidth: 9, laneHalfWidth: 4, bounds: { x: 55, y: 110 }, waypoints };
+      return { lanes, zones, corridorHalfWidth: 9, laneHalfWidth: 4, bounds: { x: 55, y: 66 }, waypoints };
     }
     case 'highway_merging': {
       const laneHalf = 6;
@@ -91,7 +91,7 @@ export function buildWorld(scenarioKind: ScenarioKind, params: ScenarioParams): 
         { id: 'hw-merge', name: 'On-ramp', kind: 'merge', centerline: mergeApproach, edges: edgesFor(mergeApproach, 4) },
       ];
       const zones: Zone[] = [{ id: 'z-merge-warn', kind: 'warning', center: { x: -2, y: 0 }, radius: 9, label: 'Merge zone' }];
-      return { lanes, zones, corridorHalfWidth: laneHalf + 2, laneHalfWidth: laneHalf, bounds: { x: 55, y: 130 }, waypoints: main };
+      return { lanes, zones, corridorHalfWidth: laneHalf + 2, laneHalfWidth: laneHalf, bounds: { x: 55, y: 110 }, waypoints: main };
     }
     case 'dense_market': {
       const laneHalf = Math.max(8, defaultLaneHalf + 3);
@@ -99,7 +99,7 @@ export function buildWorld(scenarioKind: ScenarioKind, params: ScenarioParams): 
       const lanes: RoadLane[] = [
         { id: 'mk-main', name: 'Market street', kind: 'market', centerline: waypoints, edges: edgesFor(waypoints, laneHalf) },
       ];
-      return { lanes, zones: [], corridorHalfWidth: laneHalf, laneHalfWidth: laneHalf, bounds: { x: 35, y: 80 }, waypoints };
+      return { lanes, zones: [], corridorHalfWidth: laneHalf, laneHalfWidth: laneHalf, bounds: { x: 35, y: 58 }, waypoints };
     }
     case 'cattle_crossing': {
       const laneHalf = Math.max(6, defaultLaneHalf + 1);
@@ -107,7 +107,7 @@ export function buildWorld(scenarioKind: ScenarioKind, params: ScenarioParams): 
       const lanes: RoadLane[] = [
         { id: 'cc-main', name: 'Through road', kind: 'crossing', centerline: waypoints, edges: edgesFor(waypoints, laneHalf) },
       ];
-      return { lanes, zones: [], corridorHalfWidth: laneHalf, laneHalfWidth: laneHalf, bounds: { x: 50, y: 110 }, waypoints };
+      return { lanes, zones: [], corridorHalfWidth: laneHalf, laneHalfWidth: laneHalf, bounds: { x: 50, y: 78 }, waypoints };
     }
     default: {
       const laneHalf = 6;
