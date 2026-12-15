@@ -2,6 +2,8 @@
 
 Theme: *Smart Vehicles · Autonomous Navigation*
 
+> This project was used in the **Maruti Suzuki Innovation Challenge** for the **Finale**.
+
 A complete, runnable demonstration platform for **adaptive path planning and
 collision avoidance for autonomous vehicles on unstructured Indian roads**.
 It combines a real-time closed-loop simulation engine (Node.js/TypeScript), a

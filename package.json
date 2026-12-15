@@ -2,7 +2,7 @@
   "name": "astrapath",
   "version": "1.0.0",
   "private": true,
-  "description": "AstraPath — Adaptive Path Planning and Collision Avoidance for Autonomous Vehicles on Unstructured Indian Roads (Smart Vehicles)",
+  "description": "AstraPath — Adaptive Path Planning and Collision Avoidance for Autonomous Vehicles on Unstructured Indian Roads (Maruti Suzuki Innovation Challenge Finale)",
   "workspaces": [
     "shared",
     "backend",
